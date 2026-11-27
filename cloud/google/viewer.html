@@ -1,0 +1,46 @@
+<div id="login" class="login-page" hidden>
+  <div class="login-art">
+    <img src="" id="logo1" alt="Kleis Technology">
+    <div>
+      <h2 id="lSchool">Bantay Tap Online</h2>
+      <p>View attendance, early warning and SF2 for your class, any time, even when the school computer is off.</p>
+    </div>
+    <p style="font-size:13px">Bantay Tap · Kleis Technology</p>
+  </div>
+  <div class="login-box">
+    <form class="stack" id="loginForm">
+      <h2 style="font-size:24px">Sign in</h2>
+      <label>Username <input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label>Password <input id="p" type="password" autocomplete="current-password" required></label>
+      <p class="err" id="lErr" role="alert"></p>
+      <button class="primary" type="submit">Sign in</button>
+      <p class="faint" style="font-size:13px">Use the same username and password as the school's Bantay Tap.</p>
+    </form>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <div class="onl-top">
+    <img src="" id="logo2" alt="Kleis Technology">
+    <div class="t"><b id="school">Bantay Tap</b><span id="who"></span></div>
+    <button type="button" class="small" id="out">Sign out</button>
+  </div>
+  <div class="onl-tabs" role="tablist">
+    <button type="button" data-tab="today" aria-selected="true">Today</button>
+    <button type="button" data-tab="warning" aria-selected="false">Early warning</button>
+    <button type="button" data-tab="sf2" aria-selected="false">SF2</button>
+  </div>
+  <main class="stack" style="max-width:1100px;margin:0 auto">
+    <div id="fresh" class="note"></div>
+    <div class="row"><label style="flex:1 1 240px">Section <select id="sec"></select></label></div>
+    <div id="view" class="stack"></div>
+  </main>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="dialog wide">
+    <h2 id="dTitle"></h2>
+    <div id="dBody" class="stack"></div>
+    <div class="row"><button type="button" id="dClose">Close</button></div>
+  </div>
+</div>

@@ -1,0 +1,6 @@
+student_no,code,last_name,first_name,middle_name,sex,grade,section,parent_name,parent_phone,enrolled_on
+20260001,,Santos,Maria,,F,Grade 7,Rizal,Elena Santos,09171234567,
+20260002,,Reyes,Juan,,M,Grade 7,Rizal,Pedro Reyes,09181234567,
+20260003,,Cruz,Ana,,F,Grade 7,Rizal,Liza Cruz,09191234567,
+20260004,,Garcia,Miguel,,M,Grade 8,Bonifacio,Rosa Garcia,09201234567,
+20260005,,Dela Cruz,Sofia,,F,Grade 8,Bonifacio,Mario Dela Cruz,09211234567,

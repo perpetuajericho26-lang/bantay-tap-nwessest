@@ -1,0 +1,5 @@
+# Bantay Tap runs on Python's standard library, plus two small optional packages:
+# pyserial: USB modems and COM-port scanners
+# segno: QR codes (pairing a phone, and Students > Barcodes and QR codes)
+pyserial>=3.5
+segno>=1.6

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bantay Tap · Library and canteen</title>
+<link rel="icon" href="/static/img/favicon.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="gate-body">
+<div id="login" class="login-box" style="min-height:100vh" hidden>
+  <form class="card stack" id="loginForm" style="max-width:400px;color:var(--ink)">
+    <img src="/static/img/kleis-logo.png" alt="Kleis Technology" style="width:170px">
+    <h2>Library and canteen station</h2>
+    <p class="muted">Sign in with a library or canteen staff account. The admin creates these under Dashboard &gt; Accounts.</p>
+    <label>Username <input id="loginUser" autocapitalize="none" spellcheck="false" autocomplete="username" required></label>
+    <label>Password <input id="loginPass" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="loginErr" role="alert"></p>
+    <button class="primary" type="submit">Open the station</button>
+  </form>
+</div>
+
+<div class="gate" id="screen" hidden>
+  <header>
+    <img class="logo" src="/static/img/kleis-logo-dark.png" alt="Kleis Technology">
+    <div class="titles">
+      <div class="sub" id="school">Bantay Tap</div>
+      <h1 id="title">Library</h1>
+    </div>
+    <div class="station-pick" role="group" aria-label="Station">
+      <button type="button" data-st="library" aria-pressed="true">Library</button>
+      <button type="button" data-st="canteen" aria-pressed="false">Canteen</button>
+    </div>
+    <div>
+      <div class="clock" id="clock">--:--</div>
+      <div class="date" id="date"></div>
+    </div>
+  </header>
+  <div></div>
+  <div class="body">
+    <div class="result" id="result" aria-live="assertive">
+      <div class="idle-icon" id="rIcon"></div>
+      <div class="big" id="rBig">Scan your ID</div>
+      <div class="who" id="rWho"></div>
+      <div class="sub" id="rSub"></div>
+    </div>
+    <div class="gside">
+      <div class="gtiles">
+        <div class="gtile"><b id="n1">0</b><span id="l1">Visits today</span></div>
+        <div class="gtile"><b id="n2">0</b><span id="l2">Inside now</span></div>
+        <div class="gtile wide" id="totalTile" hidden><b id="n3">0</b><span>Total amount today</span></div>
+      </div>
+      <div class="recent">
+        <h3>Latest</h3>
+        <ul id="recent"></ul>
+      </div>
+    </div>
+  </div>
+  <footer>
+    <div class="amount-box" id="amountBox" hidden>
+      <label for="amount">Amount (optional), then scan</label>
+      <input id="amount" inputmode="decimal" autocomplete="off" placeholder="0.00">
+    </div>
+    <button type="button" id="bLogout">Lock station</button>
+    <div class="status-chips"><span class="schip"><i></i><span>Scanner ready</span></span><span class="powered">Powered by Kleis Technology</span></div>
+  </footer>
+</div>
+<script src="/static/common.js"></script>
+<script>
+(function () {
+  var station = 'library', timer = 0;
+  try { station = localStorage.getItem('bt_station') || 'library'; } catch (e) {}
+  $('rIcon').innerHTML = icon(station === 'library' ? 'stations' : 'scan');
+
+  function idle() {
+    $('result').className = 'result'; $('rIcon').hidden = false;
+    $('rBig').textContent = 'Scan your ID';
+    $('rWho').textContent = '';
+    $('rSub').textContent = station === 'library' ? 'Scan when you come in and when you leave' : 'Scan to record your meal or purchase';
+  }
+  function show(kind, big, who, sub) {
+    $('result').className = 'result ' + kind; $('rIcon').hidden = true;
+    $('rBig').textContent = big; $('rWho').textContent = who || ''; $('rSub').textContent = sub || '';
+    clearTimeout(timer); timer = setTimeout(idle, 3500);
+  }
+  function pick(st) {
+    station = st;
+    try { localStorage.setItem('bt_station', st); } catch (e) {}
+    $('title').textContent = st === 'library' ? 'Library' : 'Canteen';
+    document.querySelectorAll('[data-st]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-st') === st)); });
+    $('amountBox').hidden = st !== 'canteen';
+    $('totalTile').hidden = st !== 'canteen';
+    $('l1').textContent = st === 'library' ? 'Visits today' : 'Served today';
+    $('l2').textContent = st === 'library' ? 'Inside now' : 'People today';
+    $('rIcon').innerHTML = icon(st === 'library' ? 'stations' : 'scan');
+    idle(); refresh();
+  }
+  document.querySelectorAll('[data-st]').forEach(function (b) { b.addEventListener('click', function () { pick(b.getAttribute('data-st')); }); });
+
+  async function onScan(code) {
+    try {
+      var r = await api('POST', '/api/station/scan', { station: station, code: code, amount: station === 'canteen' ? $('amount').value : '' });
+      var who = r.person ? r.person.name : (r.student ? r.student.name : '');
+      var sub = r.person ? r.person.detail : '';
+      if (r.ok && r.action === 'duplicate') { show('ok', 'ALREADY RECORDED', who, sub + ' · ' + r.message); }
+      else if (r.ok) {
+        var big = r.action === 'in' ? 'WELCOME' : (r.action === 'out' ? 'THANK YOU' : 'RECORDED');
+        show(r.action === 'out' ? 'info' : 'ok', big, who, sub + (r.amount != null ? ' · ₱' + Number(r.amount).toFixed(2) : '') + ' · ' + r.message);
+        beep('ok'); $('amount').value = '';
+      } else { show('bad', 'STOP', who, r.message); beep('bad'); }
+      refresh();
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) { lock(); return; }
+      show('bad', 'ERROR', '', e.message); beep('bad');
+    }
+  }
+  ScanCapture(onScan, { enabled: function () { var s = $('screen'); return !!s && !s.hidden; } });
+
+  async function refresh() {
+    try {
+      var s = await api('GET', '/api/station/state?station=' + station);
+      $('n1').textContent = s.visits;
+      $('n2').textContent = station === 'library' ? s.inside : s.people;
+      $('n3').textContent = '₱' + Number(s.total).toFixed(2);
+      $('recent').innerHTML = s.events.slice(0, 10).map(function (e) {
+        var w = e.action === 'in' ? 'In' : (e.action === 'out' ? 'Out' : (e.amount != null ? '₱' + Number(e.amount).toFixed(2) : 'Served'));
+        return '<li><span class="t">' + esc(niceTime(e.time)) + '</span><span class="n">' + esc(e.name) + '</span><span class="w ' + (e.action === 'out' ? 'out' : 'in') + '">' + esc(w) + '</span></li>';
+      }).join('') || '<li><span class="n" style="color:#8EA0BC">Nothing yet today</span></li>';
+    } catch (e) { if (e.status === 401 || e.status === 403) { lock(); } }
+  }
+  function lock() { $('screen').hidden = true; $('login').hidden = false; $('loginPass').value = ''; $('loginUser').focus(); }
+  function unlock() { $('login').hidden = true; $('screen').hidden = false; pick(station); }
+  $('loginForm').addEventListener('submit', async function (e) {
+    e.preventDefault(); $('loginErr').textContent = '';
+    try { await api('POST', '/api/login', { username: $('loginUser').value.trim(), password: $('loginPass').value, area: 'station' }); unlock(); }
+    catch (err) { $('loginErr').textContent = err.message; }
+  });
+  $('bLogout').addEventListener('click', async function () { await api('POST', '/api/logout', {}); lock(); });
+  function tick() {
+    var d = new Date();
+    $('clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    $('date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  }
+  tick();
+  var tickTimer = setInterval(tick, 1000);
+  var refreshTimer = setInterval(function () { var s = $('screen'); if (s && !s.hidden) { refresh(); } }, 8000);
+  api('GET', '/api/status').then(function (s) {
+    $('school').textContent = (s.school || 'Bantay Tap') + ' · Bantay Tap';
+    var f = s.features || {};
+    document.querySelectorAll('[data-st]').forEach(function (b) { b.hidden = !f[b.getAttribute('data-st')]; });
+    if (!f[station]) { station = f.library ? 'library' : 'canteen'; }
+    if (!f.library && !f.canteen) {
+      // the clock and refresh timers would look for elements that are about to be removed
+      clearInterval(tickTimer); clearInterval(refreshTimer);
+      document.body.innerHTML = '<div class="login-box" style="min-height:100vh"><div class="card stack" style="color:var(--ink);max-width:440px"><h2>No station is turned on</h2><p class="muted">The admin turns on the library or canteen station in the dashboard under Settings &gt; Features.</p></div></div>';
+      return;
+    }
+    if (s.role === 'station' || s.role === 'admin') { unlock(); } else { lock(); }
+  }).catch(function (e) { lock(); $('loginErr').textContent = e.message; });
+})();
+</script>
+</body>
+</html>

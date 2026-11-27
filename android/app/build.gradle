@@ -1,0 +1,46 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "ph.kleis.bantaytapsms"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ph.kleis.bantaytapsms"
+        minSdk 23
+        targetSdk 34
+        versionCode 4
+        versionName "1.0.3"
+    }
+
+    signingConfigs {
+        // One fixed key, so a newer APK installs over the old one without uninstalling.
+        // Keep this repository private: anyone with this key could sign an "update".
+        bantaytap {
+            storeFile file("../keystore/bantaytap-sms.keystore")
+            storePassword System.getenv("BT_KEYSTORE_PASSWORD") ?: "bantaytap-sms"
+            keyAlias "bantaytap-sms"
+            keyPassword System.getenv("BT_KEYSTORE_PASSWORD") ?: "bantaytap-sms"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.bantaytap
+        }
+        debug {
+            signingConfig signingConfigs.bantaytap
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}

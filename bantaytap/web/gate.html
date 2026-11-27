@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0C1830">
+<title>Bantay Tap · Gate</title>
+<link rel="icon" href="/static/img/favicon.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="gate-body">
+<div class="gate">
+  <header>
+    <img class="logo" src="/static/img/kleis-logo-dark.png" alt="Kleis Technology">
+    <div class="titles">
+      <div class="sub">Bantay Tap · School gate<span id="devName"></span></div>
+      <h1 id="school">Bantay Tap</h1>
+    </div>
+    <div>
+      <div class="clock" id="clock">--:--</div>
+      <div class="date" id="date"></div>
+    </div>
+  </header>
+  <div class="alarm" id="alarm" hidden>
+    <span>EMERGENCY ALERT SENT</span>
+    <button type="button" id="cancelAlarm">False alarm: cancel</button>
+  </div>
+
+  <div class="body">
+    <div class="result" id="result" aria-live="assertive">
+      <div class="idle-icon" id="rIcon"></div>
+      <div class="mark" id="rMark" hidden></div>
+      <div class="big" id="rBig">Tap or scan your ID</div>
+      <div class="who" id="rWho"></div>
+      <div class="sub" id="rSub">Hold your ID card to the scanner</div>
+      <div class="list" id="rList"></div>
+    </div>
+    <div class="gside">
+      <div class="gtiles">
+        <div class="gtile"><b id="nInside">0</b><span>Inside now</span></div>
+        <div class="gtile"><b id="nIn">0</b><span>Arrived today</span></div>
+        <div class="gtile"><b id="nOut">0</b><span>Left today</span></div>
+        <div class="gtile"><b id="nTotal">0</b><span>Enrolled</span></div>
+        <div class="gtile wide" id="lunchTile" hidden><b id="nLunch">0</b><span>Out for lunch</span></div>
+        <div class="gtile wide" id="staffTile" hidden><b id="nStaff">0</b><span>Staff on duty</span></div>
+      </div>
+      <div class="recent">
+        <h3>Latest activity</h3>
+        <ul id="recent"></ul>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <button type="button" id="bEarly">Early exit</button>
+    <button type="button" id="bManual">Manual entry</button>
+    <button type="button" class="danger" id="bEmergency">Emergency alert</button>
+    <button type="button" id="bDash">Dashboard</button>
+    <button type="button" id="bFull" title="Full screen and keep the screen on">Full screen</button>
+    <div class="status-chips">
+      <span class="schip warn" id="chipOffline" hidden><i></i><span>Offline</span></span>
+      <span class="schip" id="chipScan"><i></i><span>Scanner ready</span></span>
+      <span class="schip" id="chipSms"><i></i><span>Texts</span></span>
+      <span class="powered">Powered by Kleis Technology</span>
+    </div>
+  </footer>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <form class="dialog" id="dialog">
+    <h2 id="dTitle"></h2>
+    <p class="muted" id="dHelp"></p>
+    <div id="dStudent" class="stack s8">
+      <label>Find the student <input id="dSearch" autocomplete="off" placeholder="Name or student number"></label>
+      <div class="choices" id="dChoices"></div>
+    </div>
+    <label id="dActionWrap">What to record
+      <select id="dAction"><option value="in">Login (arrived)</option><option value="out">Logout (left)</option></select>
+    </label>
+    <label id="dReasonWrap">Reason <input id="dReason" maxlength="120" placeholder="For example: fever, picked up by parent"></label>
+    <label class="check" id="dParentsWrap"><input type="checkbox" id="dParents"> Also text all parents</label>
+    <label>Your gate PIN <input id="dPin" type="password" inputmode="numeric" autocomplete="off" required></label>
+    <p class="err" id="dErr" role="alert"></p>
+    <div class="row">
+      <button type="submit" class="primary" id="dOk">Confirm</button>
+      <button type="button" id="dCancel">Close</button>
+    </div>
+  </form>
+</div>
+
+<div class="overlay" id="setupGate" hidden>
+  <form class="dialog" id="gForm">
+    <h2>Use this device as a gate</h2>
+    <p class="muted">This tablet or computer is not set up as a gate yet. Sign in once with an <b>admin</b> or <b>guard</b> account. It then stays set up; the admin can remove it in Settings &gt; Scanners.</p>
+    <label>Name of this device <input id="gName" maxlength="40" value="Gate tablet" required></label>
+    <label>Username <input id="gUser" autocomplete="username" required></label>
+    <label>Password <input id="gPass" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="gErr" role="alert"></p>
+    <div class="row"><button type="submit" class="primary">Set up this gate</button></div>
+  </form>
+</div>
+<video id="keepAwake" muted loop playsinline aria-hidden="true" style="position:fixed;width:1px;height:1px;opacity:0.01;left:0;bottom:0;pointer-events:none">
+  <source src="/static/media/nosleep.webm" type="video/webm"><source src="/static/media/nosleep.mp4" type="video/mp4">
+</video>
+<script src="/static/common.js"></script>
+<script>
+(function () {
+  var resetTimer = 0, mode = '', picked = 0, eventsAfter = -1, busy = false;
+  $('rIcon').innerHTML = icon('scan');
+
+  function show(kind, big, who, sub, list) {
+    var box = $('result');
+    box.className = 'result' + (kind ? ' ' + kind : '');
+    $('rIcon').hidden = !!kind;
+    $('rMark').hidden = !kind;
+    $('rMark').textContent = { ok: '\u2713', warn: '!', bad: '\u2715', info: 'i' }[kind] || '';
+    $('rBig').textContent = big;
+    $('rWho').textContent = who || '';
+    $('rSub').textContent = sub || '';
+    $('rList').innerHTML = (list || []).map(function (x) {
+      return '<div><span>' + esc(x.name) + '</span><b>' + esc(x.state) + '</b></div>';
+    }).join('');
+    clearTimeout(resetTimer);
+    if (kind) { resetTimer = setTimeout(idle, list && list.length ? 6000 : 3800); }
+  }
+  function idle() { show('', 'Tap or scan your ID', '', 'Hold your ID card to the scanner'); }
+
+  function showResult(r) {
+    var who = r.student ? r.student.name : (r.staff ? r.staff.name : (r.guardian ? r.guardian.name : ''));
+    var sec = r.student ? r.student.section : (r.staff ? (r.staff.position || 'Staff') : (r.guardian ? (r.guardian.relation || 'Authorized pickup') : ''));
+    var sub = sec ? sec + ' · ' + r.message : r.message;
+    var a = r.action;
+    if (r.ok && a === 'in') { show(r.late ? 'warn' : 'ok', r.late ? 'LATE' : 'WELCOME', who, sub); }
+    else if (r.ok && a === 'out') { show('ok', 'GOODBYE', who, sub); }
+    else if (r.ok && a === 'lunch_out') { show('info', 'LUNCH BREAK', who, sub); }
+    else if (r.ok && a === 'lunch_in') { show(r.late ? 'warn' : 'ok', r.late ? 'LATE FROM LUNCH' : 'WELCOME BACK', who, sub); }
+    else if (r.ok && a === 'pickup') { show('info', 'PICKUP', who, sub, r.students); }
+    else if (r.ok && a === 'staff_in') { show(r.late ? 'warn' : 'info', r.late ? 'LATE · STAFF' : 'GOOD DAY', who, sub); }
+    else if (r.ok && a === 'staff_out') { show('info', 'TIME OUT', who, sub); }
+    else if (r.ok) { show('ok', 'OK', who, r.message); }
+    else { show('bad', 'STOP', who, sub + (r.code ? ' (' + r.code + ')' : ''), r.students); }
+    if (a !== 'duplicate') { beep(r.ok ? (a === 'pickup' || /staff|lunch_out/.test(a) ? 'info' : 'ok') : 'bad'); }
+  }
+
+  // ----- scans saved while the network is down -----
+  var offset = 0, flushing = false, lastScan = 0;
+  function saved() { try { return JSON.parse(localStorage.getItem('bt_offline') || '[]'); } catch (e) { return []; } }
+  function keep(list) { try { localStorage.setItem('bt_offline', JSON.stringify(list)); } catch (e) {} showOffline(list.length); }
+  function showOffline(n) {
+    $('chipOffline').hidden = !n;
+    $('chipOffline').lastElementChild.textContent = n + ' scan' + (n === 1 ? '' : 's') + ' saved offline';
+  }
+  async function flush() {
+    if (flushing) { return; }
+    var list = saved();
+    if (!list.length) { showOffline(0); return; }
+    flushing = true;
+    try {
+      while (list.length) {
+        try { await api('POST', '/api/scan', { code: list[0].code, at: list[0].at }); }
+        catch (e) { if (e.offline) { break; } if (/GATE_SIGNIN/.test(e.message)) { needSignin(); break; } }
+        list.shift(); keep(list);
+      }
+      if (!list.length) { refresh(); }
+    } finally { flushing = false; }
+  }
+
+  async function submitScan(code) {
+    lastScan = Date.now();
+    try {
+      showResult(await api('POST', '/api/scan', { code: code }));
+      refresh();
+      flush();
+    } catch (e) {
+      if (e.offline) {
+        var list = saved();
+        list.push({ code: code, at: Date.now() + offset });
+        keep(list);
+        show('warn', 'SAVED', '', 'The network is down. This scan is saved with its time and is sent automatically.');
+        beep('info');
+      } else if (/GATE_SIGNIN/.test(e.message)) { needSignin(); }
+      else { show('bad', 'ERROR', '', e.message); beep('bad'); }
+    }
+  }
+  ScanCapture(submitScan, { enabled: function () { return $('overlay').hidden && $('setupGate').hidden; } });
+  // the Bantay Tap tablet app reads the scanners itself (keyboard mode and Bluetooth serial mode)
+  // and hands each code here, so a scan works even when this page does not have the focus
+  window.bantayScan = function (code) {
+    if (!($('overlay').hidden && $('setupGate').hidden)) { return false; }
+    code = String(code || '').trim();
+    if (code.length < 3) { return false; }
+    submitScan(code);
+    return true;
+  };
+
+  // scanners that appear as a COM port are read by the program and reported here
+  async function pollEvents() {
+    if (busy) { return; }
+    busy = true;
+    try {
+      var r = await api('GET', '/api/gate/events?after=' + Math.max(0, eventsAfter));
+      if (eventsAfter >= 0) { r.events.forEach(function (e) { showResult(e.result); }); if (r.events.length) { refresh(); } }
+      eventsAfter = r.last;
+    } catch (e) {}
+    busy = false;
+  }
+
+  var MODES = { simulate: 'Texts: test mode', semaphore: 'Texts: Semaphore', http: 'Texts: online', modem: 'Texts: SIM modem', android: 'Texts: phones' };
+  async function refresh() {
+    try {
+      var s = await api('GET', '/api/gate/state');
+      if (s.server_ms) { offset = s.server_ms - Date.now(); }
+      $('devName').textContent = s.device && s.device !== 'This computer' ? ' · ' + s.device : '';
+      $('school').textContent = s.school || 'Bantay Tap';
+      $('nInside').textContent = s.inside; $('nIn').textContent = s.in_today;
+      $('nOut').textContent = s.out_today; $('nTotal').textContent = s.total;
+      $('nLunch').textContent = s.lunch; $('lunchTile').hidden = !s.lunch;
+      $('nStaff').textContent = s.staff_in; $('staffTile').hidden = !(s.features && s.features.staff);
+      $('recent').innerHTML = s.recent.map(function (e) {
+        return '<li><span class="t">' + esc(e.time) + '</span><span class="n">' + esc(e.name) + '</span><span class="w ' + e.k + '">' + esc(e.what) + '</span></li>';
+      }).join('') || '<li><span class="n" style="color:#8EA0BC">No scans yet today</span></li>';
+      $('alarm').hidden = !s.emergency;
+      var sms = $('chipSms');
+      sms.className = 'schip' + (s.sms_mode === 'simulate' ? ' warn' : (s.sms_error ? ' bad' : ''));
+      sms.lastElementChild.textContent = (MODES[s.sms_mode] || 'Texts') + (s.sms_error && s.sms_mode !== 'simulate' ? ' · problem' : '');
+      sms.title = s.sms_error || '';
+      var scan = $('chipScan');
+      scan.className = 'schip' + (s.serial && !/^reading [A-Z]/.test(s.serial_status) ? ' warn' : '');
+      var ago = lastScan ? Math.round((Date.now() - lastScan) / 1000) : -1;
+      scan.lastElementChild.textContent = (s.serial ? 'Scanner ready · ' + s.serial_status : 'Scanners ready') +
+        (ago >= 0 ? ' · last scan ' + (ago < 60 ? ago + 's' : Math.round(ago / 60) + ' min') + ' ago' : '');
+      if (eventsAfter < 0) { eventsAfter = s.events_after; }
+      gateSerial = s.serial;
+    } catch (e) {
+      if (/GATE_SIGNIN/.test(e.message)) { needSignin(); return; }
+      $('chipSms').className = 'schip bad';
+      $('chipSms').lastElementChild.textContent = e.offline ? 'No connection to Bantay Tap' : e.message;
+    }
+  }
+  var gateSerial = false;
+  setInterval(function () { if (gateSerial) { pollEvents(); } }, 700);
+
+  function tick() {
+    var d = new Date();
+    $('clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    $('date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  }
+
+  // ----- guard actions -----
+  var TEXT = {
+    early: ['Early exit', 'For a student who must leave before dismissal. The parent is texted with the reason.'],
+    manual: ['Manual entry', 'For a student who has no ID today. The entry is marked as manual in the log.'],
+    emergency: ['Send emergency alert', 'This texts the police station, barangay and other saved responders now. Call 911 or the station by phone as well.'],
+    cancel: ['Cancel the alert', 'This texts everyone who got the alert that it was a false alarm.']
+  };
+  function openDialog(m) {
+    mode = m; picked = 0;
+    $('dTitle').textContent = TEXT[m][0];
+    $('dHelp').textContent = TEXT[m][1];
+    $('dStudent').hidden = !(m === 'early' || m === 'manual');
+    $('dActionWrap').hidden = m !== 'manual';
+    $('dReasonWrap').hidden = m !== 'early';
+    $('dParentsWrap').hidden = m !== 'emergency';
+    $('dOk').className = (m === 'emergency') ? 'danger' : 'primary';
+    $('dOk').textContent = m === 'emergency' ? 'Send alert' : 'Confirm';
+    ['dSearch', 'dReason', 'dPin'].forEach(function (id) { $(id).value = ''; });
+    $('dParents').checked = false;
+    $('dChoices').innerHTML = ''; $('dErr').textContent = '';
+    $('overlay').hidden = false;
+    ($('dStudent').hidden ? $('dPin') : $('dSearch')).focus();
+  }
+  function closeDialog() { $('overlay').hidden = true; }
+
+  var searchTimer = 0;
+  $('dSearch').addEventListener('input', function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async function () {
+      try {
+        var r = await api('GET', '/api/gate/search?q=' + encodeURIComponent($('dSearch').value));
+        var label = { in: 'inside', out: 'left', none: 'no login today' };
+        $('dChoices').innerHTML = r.students.map(function (s) {
+          return '<button type="button" data-id="' + s.id + '">' + esc(s.name) + ' · ' + esc(s.section) + ' · ' + label[s.state] + '</button>';
+        }).join('') || '<p class="muted">No student found</p>';
+      } catch (e) { $('dErr').textContent = e.message; }
+    }, 200);
+  });
+  $('dChoices').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) { return; }
+    picked = Number(b.getAttribute('data-id'));
+    Array.prototype.forEach.call($('dChoices').children, function (c) { c.classList.toggle('picked', c === b); });
+  });
+
+  $('dialog').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    $('dErr').textContent = '';
+    var pin = $('dPin').value;
+    try {
+      if ((mode === 'early' || mode === 'manual') && !picked) { throw new Error('Choose a student first.'); }
+      if (mode === 'early' && !$('dReason').value.trim()) { throw new Error('Enter a reason first.'); }
+      var r;
+      if (mode === 'early') { r = await api('POST', '/api/gate/early', { pin: pin, student_id: picked, reason: $('dReason').value }); }
+      else if (mode === 'manual') { r = await api('POST', '/api/gate/manual', { pin: pin, student_id: picked, action: $('dAction').value }); }
+      else if (mode === 'emergency') { r = await api('POST', '/api/gate/emergency', { pin: pin, parents: $('dParents').checked }); }
+      else { r = await api('POST', '/api/gate/emergency/cancel', { pin: pin }); }
+      if (mode === 'early' || mode === 'manual') {
+        if (!r.ok) { throw new Error(r.message); }
+        showResult(r);
+      } else if (mode === 'emergency') {
+        show('bad', 'ALERT SENT', '', r.responders + ' responders texted. Call 911 now.');
+      } else { show('ok', 'CANCELLED', '', 'False alarm message sent.'); }
+      closeDialog(); refresh();
+    } catch (err) { $('dErr').textContent = err.message; }
+  });
+
+  $('bEarly').addEventListener('click', function () { openDialog('early'); });
+  $('bManual').addEventListener('click', function () { openDialog('manual'); });
+  $('bEmergency').addEventListener('click', function () { openDialog('emergency'); });
+  $('cancelAlarm').addEventListener('click', function () { openDialog('cancel'); });
+  $('bDash').addEventListener('click', function () { location.href = '/app'; });
+  $('dCancel').addEventListener('click', closeDialog);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeDialog(); } });
+
+  // ----- a tablet or second computer signs in once as a gate -----
+  function needSignin() { if ($('setupGate').hidden) { $('setupGate').hidden = false; $('gUser').focus(); } }
+  $('gForm').addEventListener('submit', async function (e) {
+    e.preventDefault(); $('gErr').textContent = '';
+    try {
+      await api('POST', '/api/gate/register', { name: $('gName').value, username: $('gUser').value, password: $('gPass').value });
+      location.reload();
+    } catch (err) { $('gErr').textContent = err.message; }
+  });
+
+  // ----- full screen and keep the screen on (tablets) -----
+  var wake = null;
+  async function stayAwake() {
+    try { if (navigator.wakeLock && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', function () { wake = null; }); return; } } catch (e) {}
+    try { await $('keepAwake').play(); } catch (e) {}       // pages on http:// cannot use wakeLock; a silent video does it
+  }
+  $('bFull').addEventListener('click', function () {
+    var el = document.documentElement;
+    if (document.fullscreenElement) { document.exitFullscreen(); }
+    else if (el.requestFullscreen) { el.requestFullscreen().catch(function () {}); }
+    stayAwake();
+  });
+  document.addEventListener('pointerdown', stayAwake, { once: true });
+  document.addEventListener('keydown', function () { stayAwake(); }, { once: true });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { stayAwake(); refresh(); flush(); } });
+  document.addEventListener('fullscreenchange', function () { $('bFull').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
+
+  showOffline(saved().length);
+  setInterval(flush, 5000);
+  api('GET', '/api/status').then(function (s) { if (!s.setup) { location.href = '/setup'; } });
+  tick(); setInterval(tick, 1000);
+  refresh(); setInterval(refresh, 5000);
+})();
+</script>
+</body>
+</html>

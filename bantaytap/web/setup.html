@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bantay Tap · Setup</title>
+<link rel="icon" href="/static/img/favicon.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="login-page">
+  <div class="login-art">
+    <img src="/static/img/kleis-logo-dark.png" alt="Kleis Technology">
+    <div>
+      <h2>Welcome to Bantay Tap</h2>
+      <p>School gate attendance, parent texts, pickup cards and DepEd SF2 reports, running on this computer even without internet.</p>
+    </div>
+    <p style="font-size:13px">Step 1 of 1 · You do this once.</p>
+  </div>
+  <div class="login-box">
+    <form id="form" class="stack" style="max-width:460px">
+      <h2 style="font-size:24px">Set up your school</h2>
+      <label>School name <input id="school_name" required maxlength="120" placeholder="San Isidro National High School"></label>
+      <div class="row">
+        <label>DepEd School ID <input id="school_id" maxlength="20" inputmode="numeric" placeholder="301234"></label>
+        <label>School year <input id="school_year" maxlength="20" placeholder="2026-2027"></label>
+      </div>
+      <label>School address <input id="school_address" maxlength="200"></label>
+      <label>Text sender name <input id="sms_sender" maxlength="11" placeholder="Up to 11 letters">
+        <span class="hint">What parents see as the sender of texts from online SMS services. You can change it later.</span></label>
+      <h3 style="margin-top:8px">Your admin account</h3>
+      <div class="note">This is the main account. After setup, you create accounts for teachers, guards and library or canteen staff under Dashboard &gt; Accounts. Write your password down and keep it safe.</div>
+      <label>Your name <input id="name" required maxlength="120" placeholder="Juan Dela Cruz"></label>
+      <label>Username <input id="username" required autocapitalize="none" spellcheck="false" placeholder="admin"></label>
+      <div class="row">
+        <label>Password <span class="hint">at least 8 characters</span><input id="password" type="password" autocomplete="new-password" required></label>
+        <label>Password again <input id="password2" type="password" autocomplete="new-password" required></label>
+      </div>
+      <label>Your gate PIN (optional) <span class="hint">4 to 8 digits, for early exit, manual entry and the emergency alert at the gate</span><input id="gate_pin" type="password" inputmode="numeric" maxlength="8"></label>
+      <p id="err" class="err" role="alert"></p>
+      <button class="primary" type="submit">Save and open the gate screen</button>
+    </form>
+  </div>
+</div>
+<script src="/static/common.js"></script>
+<script>
+(async function () {
+  var status = await api('GET', '/api/status');
+  if (status.setup) { location.href = '/'; return; }
+  var y = new Date().getFullYear(), m = new Date().getMonth() + 1;
+  $('school_year').value = m >= 6 ? y + '-' + (y + 1) : (y - 1) + '-' + y;
+  $('school_name').addEventListener('input', function () {
+    if (!$('sms_sender').dataset.touched) { $('sms_sender').value = this.value.replace(/[^A-Za-z0-9 ]/g, '').slice(0, 11).trim(); }
+  });
+  $('sms_sender').addEventListener('input', function () { this.dataset.touched = '1'; });
+  $('form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    $('err').textContent = '';
+    try {
+      if ($('password').value !== $('password2').value) { throw new Error('The two passwords are not the same.'); }
+      await api('POST', '/api/setup', {
+        school_name: $('school_name').value, school_address: $('school_address').value,
+        school_id: $('school_id').value, school_year: $('school_year').value, sms_sender: $('sms_sender').value,
+        name: $('name').value, username: $('username').value.trim(), password: $('password').value, gate_pin: $('gate_pin').value
+      });
+      location.href = '/gate';
+    } catch (err) { $('err').textContent = err.message; }
+  });
+})();
+</script>
+</body>
+</html>

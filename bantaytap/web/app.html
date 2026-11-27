@@ -1,0 +1,1406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bantay Tap · Dashboard</title>
+<link rel="icon" href="/static/img/favicon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/icon-192.png">
+<meta name="theme-color" content="#0D1A2E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bantay Tap">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="login" class="login-page" hidden>
+  <div class="login-art">
+    <img src="/static/img/kleis-logo-dark.png" alt="Kleis Technology">
+    <div>
+      <h2 id="loginSchool">Bantay Tap</h2>
+      <p>Attendance, early warning and DepEd SF2 for your class, from school or anywhere.</p>
+    </div>
+    <p style="font-size:13px">Bantay Tap · Kleis Technology</p>
+  </div>
+  <div class="login-box">
+    <form class="stack" id="loginForm">
+      <h2 style="font-size:24px">Sign in</h2>
+      <div id="accFields" class="stack">
+        <label>Username <input id="loginUser" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <label>Password <input id="loginPass" type="password" autocomplete="current-password"></label>
+      </div>
+      <p class="err" id="loginErr" role="alert"></p>
+      <button class="primary" type="submit">Sign in</button>
+      <button type="button" id="loginGate" hidden>Back to the gate screen</button>
+      <p class="faint" style="font-size:13px">Forgot your password? Ask the school's Bantay Tap admin to reset it.</p>
+    </form>
+  </div>
+</div>
+
+<div id="shell" class="shell" hidden>
+  <aside class="side" id="side">
+    <div class="brand">
+      <img src="/static/img/kleis-logo-dark.png" alt="Kleis Technology">
+      <div class="product"><span class="dot"></span>Bantay Tap</div>
+      <div class="school" id="school">School</div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="foot" id="version">Bantay Tap</div>
+  </aside>
+  <div class="mainwrap">
+    <div class="topbar">
+      <button type="button" class="menu-btn small" id="menuBtn" aria-label="Menu"></button>
+      <h1 id="title">Today</h1>
+      <span class="who" id="who"></span>
+      <button type="button" class="small bellbtn" id="bellBtn" hidden aria-label="Notifications"></button>
+      <button type="button" class="small" id="pwBtn" hidden>Password</button>
+      <button type="button" class="small" id="toGate" hidden></button>
+      <button type="button" class="small" id="logout"></button>
+    </div>
+    <main id="view" class="stack"></main>
+  </div>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <form class="dialog" id="dialog">
+    <h2 id="dTitle"></h2>
+    <div class="stack" id="dBody"></div>
+    <p class="err" id="dErr" role="alert"></p>
+    <div class="row">
+      <button type="submit" class="primary" id="dOk">Save</button>
+      <button type="button" id="dCancel">Close</button>
+    </div>
+  </form>
+</div>
+
+<script src="/static/common.js"></script>
+<script>
+(function () {
+  var role = null, tab = 'today', meta = { sections: [], profiles: [] }, onSubmit = null, status = {};
+  var NAV = [
+    ['Overview'], ['today', 'Today', 'today'], ['alerts', 'Notifications', 'bell'], ['warning', 'Early warning', 'warning'], ['reports', 'Reports and SF2', 'reports'], ['notify', 'Message parents', 'messages'],
+    ['People', 1], ['students', 'Students', 'students', 1], ['guardians', 'Pickup cards', 'guardians', 1, 'pickup'], ['staff', 'Staff', 'staff', 1, 'staff'],
+    ['Stations', 1, 'stations'], ['stations', 'Library and canteen', 'stations', 1, 'stations'],
+    ['School', 1], ['sections', 'Sections and schedules', 'sections', 1], ['yearend', 'Year-end move', 'yearend', 1],
+    ['System', 1], ['messages', 'Messages', 'messages', 1], ['accounts', 'Accounts', 'staff', 1], ['settings', 'Settings', 'settings', 1], ['log', 'Activity log', 'log', 1]
+  ];
+  var DROP_REASONS = ['a.1 Had to take care of siblings', 'a.2 Early marriage/pregnancy', "a.3 Parents' attitude toward schooling", 'a.4 Family problems',
+    'b.1 Illness', 'b.2 Overage', 'b.3 Death', 'b.4 Drug abuse', 'b.5 Poor academic performance', 'b.6 Lack of interest/Distractions', 'b.7 Hunger/Malnutrition',
+    'c.1 Teacher factor', 'c.2 Physical condition of classroom', 'c.3 Peer influence', 'd.1 Distance between home and school',
+    'd.2 Armed conflict', 'd.3 Calamities/Disasters', 'e.1 Child labor, work', 'f. Others'];
+  function on(f) {
+    var ft = status.features || {};
+    if (!f) { return true; }
+    if (f === 'stations') { return !!(ft.library || ft.canteen); }
+    return !!ft[f];
+  }
+  var STATUS_LABEL = { enrolled: 'Enrolled', dropped: 'Dropped out', transferred_out: 'Transferred out', graduated: 'Graduated / completed' };
+
+  // ----- dialog -----
+  function openForm(title, html, okLabel, handler, wide) {
+    $('dTitle').textContent = title; $('dBody').innerHTML = html; $('dErr').textContent = ''; $('dBody').onclick = null;
+    $('dOk').textContent = okLabel || 'Save'; $('dOk').hidden = !handler;
+    $('dialog').className = 'dialog' + (wide ? ' wide' : '');
+    onSubmit = handler; $('overlay').hidden = false;
+    var first = $('dBody').querySelector('input:not([type=checkbox]), select, textarea');
+    if (first) { first.focus(); }
+  }
+  function closeForm() { $('overlay').hidden = true; onSubmit = null; }
+  $('dCancel').addEventListener('click', closeForm);
+  $('dialog').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    if (!onSubmit) { return; }
+    $('dErr').textContent = '';
+    $('dOk').disabled = true;
+    try { await onSubmit(); } catch (err) { $('dErr').textContent = err.message; }
+    $('dOk').disabled = false;
+  });
+  // a card scanned into a code box types Enter: keep that from submitting the form
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.hasAttribute && e.target.hasAttribute('data-noenter')) { e.preventDefault(); }
+    if (e.key === 'Escape' && !$('overlay').hidden) { closeForm(); }
+  });
+  function val(id) { var el = $(id); return el.type === 'checkbox' ? el.checked : el.value; }
+  function field(label, id, value, attrs, hint) {
+    return '<label>' + esc(label) + (hint ? ' <span class="hint">' + esc(hint) + '</span>' : '') + ' <input id="' + id + '" value="' + esc(value == null ? '' : value) + '" ' + (attrs || '') + '></label>';
+  }
+  function check(label, id, on) { return '<label class="check"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '> ' + label + '</label>'; }
+  function options(list, selected, labeler) {
+    return list.map(function (x) {
+      return '<option value="' + esc(x.id) + '"' + (String(x.id) === String(selected) ? ' selected' : '') + '>' + esc(labeler(x)) + '</option>';
+    }).join('');
+  }
+  function plain(list, selected) { return list.map(function (x) { var v = Array.isArray(x) ? x[0] : x, l = Array.isArray(x) ? x[1] : x; return '<option value="' + esc(v) + '"' + (String(v) === String(selected) ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join(''); }
+  function secLabel(s) { return s.grade + ' ' + s.name; }
+  function card(title, body, actions) {
+    return '<div class="card flush"><div class="head"><h2>' + esc(title) + '</h2>' + (actions || '') + '</div><div class="body stack">' + body + '</div></div>';
+  }
+  function tile(n, label, kind) { return '<div class="tile ' + (kind || '') + '"><b>' + n + '</b><span>' + esc(label) + '</span></div>'; }
+  function emptyRow(cols, text) { return '<tr><td colspan="' + cols + '" class="empty">' + esc(text) + '</td></tr>'; }
+  function money(v) { return v == null ? '' : '₱' + Number(v).toFixed(2); }
+  function checkedIds(name) { return Array.prototype.map.call(document.querySelectorAll('input[name="' + name + '"]:checked'), function (x) { return x.value; }); }
+  function printCards(type, ids) {
+    if (!ids.length) { throw new Error('Tick the boxes of the people to print cards for.'); }
+    window.open('/print?type=' + type + '&ids=' + ids.join(','), '_blank');
+  }
+  function download(url) { location.href = url; }
+
+  // Barcode and QR pictures of ID codes, one file each, for IDs printed in the school's own layout
+  function codesForm(who, selName, noun) {
+    var ids = checkedIds(selName), all = false;
+    if (!ids.length) {
+      ids = Array.prototype.map.call(document.querySelectorAll('input[name="' + selName + '"]'), function (x) { return x.value; });
+      all = true;
+    }
+    if (!ids.length) { throw new Error('There is no one on this list yet.'); }
+    var plural = ids.length === 1 ? noun : noun + 's';
+    openForm('Barcodes and QR codes',
+      '<p>For <b>' + ids.length + ' ' + esc(plural) + '</b>' + (all ? ' (everyone shown; tick some to choose fewer)' : ' (the ones you ticked)') + '.</p>' +
+      '<p class="hint">Each picture is only the code: no name, LRN or school details. Place it on your own ID design. It is sized for a CR80 card (85.6 × 54 mm, the DepEd and ATM card size). You get one picture per person, in a folder per section, with a list (list.csv) of who is who.</p>' +
+      '<div class="row">' +
+      '<label style="flex:1 1 200px">Size <select id="cSize">' + plain([['small', 'Small: barcode 45 × 12 mm, QR 20 mm'], ['medium', 'Medium: barcode 55 × 14 mm, QR 25 mm'], ['large', 'Large: barcode 65 × 16 mm, QR 30 mm']], 'medium') + '</select></label>' +
+      '<label style="flex:1 1 200px">File type <select id="cFmt">' + plain([['png', 'PNG: for Word, Canva, Photoshop'], ['svg', 'SVG: sharpest, for Illustrator, CorelDRAW, Inkscape']], 'png') + '</select></label></div>' +
+      '<div class="row"><button type="button" class="primary" data-kind="barcode">Download barcodes</button>' +
+      '<button type="button" class="primary" data-kind="qr">Download QR codes</button></div>' +
+      '<p class="hint" style="margin-top:22px">Keep the white border around each code when you place it. Print one or two cards and scan them at the gate before printing everyone. QR codes need a 2D scanner; barcodes work with any scanner.</p>', null, null, true);
+    $('dBody').onclick = async function (e) {
+      var b = e.target.closest('button[data-kind]');
+      if (!b) { return; }
+      $('dErr').textContent = ''; b.disabled = true; var was = b.textContent; b.textContent = 'Making the pictures…';
+      try {
+        var url = '/api/codes.zip?who=' + who + '&kind=' + b.getAttribute('data-kind') + '&fmt=' + val('cFmt') + '&size=' + val('cSize') + '&ids=' + ids.join(',');
+        var r = await fetch(url, { credentials: 'same-origin' });
+        if (!r.ok) { var j = {}; try { j = await r.json(); } catch (x) {} throw new Error(j.error || 'Could not make the pictures.'); }
+        var blob = await r.blob();
+        var m = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = m ? m[1] : 'codes.zip';
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+      } catch (err) { $('dErr').textContent = err.message; }
+      b.disabled = false; b.textContent = was;
+    };
+  }
+
+  async function loadMeta() { meta = await api('GET', '/api/sections'); }
+
+  // ===== Today =====
+  var day = { date: '', section: '' };
+  async function viewToday() {
+    var q = '?date=' + encodeURIComponent(day.date) + (day.section ? '&section=' + day.section : '');
+    var d = await api('GET', '/api/day' + q);
+    day.date = d.date;
+    var sum = { present: 0, late: 0, absent: 0, excused: 0, inside: 0, waiting: 0, lunch: 0 };
+    d.sections.forEach(function (s) { Object.keys(sum).forEach(function (k) { sum[k] += s.counts[k]; }); });
+    var isToday = d.date === d.today;
+    var html = '<div class="row">' +
+      '<label style="flex:0 1 200px">Date <input type="date" id="tDate" value="' + esc(d.date) + '"></label>' +
+      '<label style="flex:0 1 260px">Section <select id="tSection"><option value="">' + (role === 'admin' ? 'All sections' : 'All my sections') + '</option>' + options(meta.sections, day.section, secLabel) + '</select></label>' +
+      '<button type="button" data-act="refresh">Refresh</button></div>' +
+      (d.holiday ? '<div class="note warn">This date is marked as a holiday or suspension: <b>' + esc(d.holiday) + '</b>. It is not counted as a school day.</div>' : '') +
+      '<div class="tiles">' + tile(sum.present + sum.late, 'Present', 'ok') + tile(sum.late, 'Late', 'warn') + tile(sum.absent, 'Absent', 'bad') + tile(sum.excused, 'Excused') +
+      (isToday ? tile(sum.inside, 'Inside now', 'info') + (sum.lunch ? tile(sum.lunch, 'Out for lunch', 'warn') : '') + tile(sum.waiting, 'Not yet in') : '') + '</div>';
+    if (!d.sections.length) { html += '<div class="card muted">No sections yet. The admin adds them under Sections and schedules.</div>'; }
+    d.sections.forEach(function (s) {
+      var c = s.counts;
+      html += '<details class="section"' + (d.sections.length === 1 ? ' open' : '') + '><summary>' + esc(s.grade + ' ' + s.name) +
+        (s.adviser_name ? ' <span class="faint" style="font-weight:500">· ' + esc(s.adviser_name) + '</span>' : '') +
+        (s.my_role ? ' <span class="pill ' + (s.my_role === 'adviser' ? 'present' : 'waiting') + '">' + (s.my_role === 'adviser' ? 'Your advisory' : 'Your subject class') + '</span>' : '') +
+        (s.overridden ? ' <span class="pill late">Dismissal today ' + esc(niceTime(s.out_start)) + '</span>' : '') +
+        '<span class="counts">' + (c.present + c.late) + ' present · ' + c.late + ' late · ' + c.absent + ' absent' + (c.excused ? ' · ' + c.excused + ' excused' : '') + (isToday && c.waiting ? ' · ' + c.waiting + ' not yet in' : '') + '</span></summary>' +
+        '<div class="tablewrap"><table><thead><tr><th>Student</th><th>Status</th><th>In</th>' + (s.lunch ? '<th>Lunch</th>' : '') + '<th>Out</th><th>Note</th><th></th></tr></thead><tbody>' +
+        s.students.map(function (st) {
+          var note = [];
+          if (st.in_method === 'manual') { note.push('Manual login'); }
+          if (st.out_method === 'early') { note.push('Early exit: ' + st.out_reason); }
+          if (st.out_method === 'manual') { note.push('Manual logout'); }
+          if (st.out_method === 'pickup') { note.push('Picked up by ' + st.picked_up_by); }
+          if (st.lunch_late) { note.push('Late from lunch'); }
+          if (st.at_lunch) { note.push('Out for lunch, not back yet'); }
+          if (st.excuse_note) { note.push(st.excuse_note); }
+          if (st.in_method === 'pm_only') { note.push('Afternoon only: no morning tap-in'); }
+          if (st.pm_ok) { note.push(st.pm_ok_note + ' (confirmed by the adviser)'); }
+          if (st.pm_missing) { note.push(st.out_method === 'early' ? 'SF2: lower half until the adviser approves the early exit' : 'No tap-out. SF2: lower half (missed the afternoon) unless the adviser confirms'); }
+          var act = '', canPm = !s.my_role || s.my_role === 'adviser';
+          if (!canPm) { /* subject teachers see it, the adviser decides */ }
+          else if (st.pm_missing && st.out_method === 'early') { act += '<button class="small" data-act="pmok" data-reason="early" data-id="' + st.id + '">Approve early exit</button> '; }
+          else if (st.pm_missing) { act += '<button class="small" data-act="pmok" data-reason="forgot" data-id="' + st.id + '">Forgot to tap out</button> '; }
+          if (st.pm_ok && canPm) { act += '<button class="small ghost" data-act="pmundo" data-id="' + st.id + '">Undo</button> '; }
+          if (st.status === 'absent') { act += '<button class="small" data-act="excuse" data-id="' + st.id + '">Excuse</button> '; }
+          if (st.status === 'excused') { act += '<button class="small" data-act="unexcuse" data-id="' + st.id + '">Remove excuse</button> '; }
+          if (isToday && !st.time_in) { act += '<button class="small" data-act="markin" data-id="' + st.id + '">Mark present</button>'; }
+          var label = { present: 'Present', late: 'Late', absent: 'Absent', excused: 'Excused', waiting: 'Not yet in' }[st.status];
+          return '<tr><td><button type="button" class="ghost small" style="padding:0;min-height:0;font-weight:600" data-act="history" data-id="' + st.id + '">' + esc(st.name) + '</button><br><span class="faint">' + esc(st.student_no) + '</span></td>' +
+            '<td><span class="pill ' + st.status + '">' + label + '</span></td>' +
+            '<td class="nowrap">' + esc(niceTime(st.time_in)) + '</td>' +
+            (s.lunch ? '<td class="nowrap">' + (st.lunch_out ? esc(niceTime(st.lunch_out)) + ' – ' + esc(niceTime(st.lunch_in) || '…') : '') + '</td>' : '') +
+            '<td class="nowrap">' + esc(niceTime(st.time_out)) + '</td>' +
+            '<td>' + esc(note.join('. ')) + '</td><td class="nowrap">' + act + '</td></tr>';
+        }).join('') + '</tbody></table></div></details>';
+    });
+    $('view').innerHTML = html;
+    $('tDate').addEventListener('change', function () { day.date = this.value; render(); });
+    $('tSection').addEventListener('change', function () { day.section = this.value; render(); });
+  }
+
+  // ===== Early warning =====
+  var warn = { section: '' };
+  async function viewWarning() {
+    var d = await api('GET', '/api/risk' + (warn.section ? '?section=' + warn.section : ''));
+    var high = d.students.filter(function (s) { return s.level === 'high'; }).length;
+    $('view').innerHTML = '<div class="row"><label style="flex:0 1 260px">Section <select id="wSection"><option value="">All sections</option>' + options(meta.sections, warn.section, secLabel) + '</select></label></div>' +
+      '<div class="note">Students who may be at risk of dropping out, based on the last ' + d.days + ' school days: absences in a row, the share of days absent, and late arrivals. ' +
+      '<b>High</b> means 5 or more absences in a row or a high absence rate. The adviser is texted once when a student becomes high risk. The admin sets the thresholds in Settings.</div>' +
+      '<div class="tiles">' + tile(high, 'High risk', 'bad') + tile(d.students.length - high, 'Watch', 'warn') + tile(d.days, 'School days looked at') + '</div>' +
+      '<div class="card flush tablewrap"><table><thead><tr><th>Level</th><th>Student</th><th>Section</th><th>Why</th><th>Last seen</th><th>Parent</th></tr></thead><tbody>' +
+      (d.students.map(function (s) {
+        return '<tr><td><span class="pill ' + s.level + '">' + (s.level === 'high' ? 'High' : 'Watch') + '</span></td><td><button type="button" class="ghost small" style="padding:0;min-height:0;font-weight:600" data-act="history" data-id="' + s.id + '">' + esc(s.name) + '</button><br><span class="faint">' + esc(s.student_no) + '</span></td>' +
+          '<td>' + esc(s.section) + '<br><span class="faint">' + esc(s.adviser) + '</span></td><td>' + esc(s.reasons.join('; ')) + (s.excused ? '<br><span class="faint">' + s.excused + ' of the absences were excused</span>' : '') + '</td>' +
+          '<td class="nowrap">' + esc(s.last_seen ? niceDate(s.last_seen) : 'Not in the period') + '</td>' +
+          '<td>' + esc(s.parent_name) + (s.parent_phone ? '<br><a href="tel:' + esc(s.parent_phone) + '">' + esc(s.parent_phone) + '</a>' : '') + '</td></tr>';
+      }).join('') || emptyRow(6, d.days ? 'No students at risk. Good news.' : 'Not enough attendance recorded yet.')) + '</tbody></table></div>';
+    $('wSection').addEventListener('change', function () { warn.section = this.value; render(); });
+  }
+
+  // ===== Reports =====
+  function viewReports() {
+    var month = localISO().slice(0, 7);
+    var secs = options(meta.sections, '', secLabel);
+    var advList = me.advisory ? meta.sections.filter(function (x) { return me.advisory.indexOf(x.id) >= 0; }) : meta.sections;
+    var sf2Body = advList.length ? '<div class="row"><label>Section <select id="rSec">' + options(advList, '', secLabel) + '</select></label>' : '';
+    var html = '<div class="grid2">' +
+      card('School Form 2 (SF2)', '<p class="muted">The official DepEd SF2 Daily Attendance Report of Learners, filled in for one section and month, as an Excel file in the DepEd layout. Late comers (no morning tap-in, or late) are marked ◤, missed afternoons (no tap-out, or an early exit not approved) ◢, absences x. Today is filled in after the dismissal check.' + (me.advisory ? ' Only your advisory sections are listed: the SF2 is the adviser\'s form.' : '') + '</p>' +
+        (advList.length ? sf2Body + '<label>Month <input type="month" id="rMonth" value="' + month + '"></label></div>' +
+        '<div class="note">Learners are split into Male and Female, so set each student\'s sex. Holidays and suspensions entered under Sections and schedules are not counted as school days.</div>' +
+        '<div class="row"><button type="button" class="primary" data-act="sf2">Download SF2 (Excel)</button></div>' : '<p class="faint">You have no advisory section, so there is no SF2 to download. Your subject classes are in Today and the monthly sheet.</p>')) +
+      card('Monthly attendance sheet', '<p class="muted">A simple sheet with one row per student and one column per school day, with totals. Opens in Excel.</p>' +
+        '<div class="row"><label>Section <select id="mSec">' + secs + '</select></label><label>Month <input type="month" id="mMonth" value="' + month + '"></label></div>' +
+        '<div class="row"><button type="button" data-act="monthly">Download CSV</button></div>');
+    if (role === 'admin') {
+      if (on('staff')) html += card('Staff attendance', '<p class="muted">Time in and time out of every staff member for a month.</p><div class="row"><label>Month <input type="month" id="sMonth" value="' + month + '"></label></div><div class="row"><button type="button" data-act="staffcsv">Download CSV</button></div>');
+      if (on('stations')) html += card('Library and canteen', '<p class="muted">Every library visit or canteen record for a month.</p><div class="row"><label>Station <select id="stSel">' + (on('library') ? '<option value="library">Library</option>' : '') + (on('canteen') ? '<option value="canteen">Canteen</option>' : '') + '</select></label><label>Month <input type="month" id="stMonth" value="' + month + '"></label></div><div class="row"><button type="button" data-act="stationcsv">Download CSV</button></div>');
+    }
+    $('view').innerHTML = html + '</div>';
+  }
+
+  // ===== Students =====
+  var stu = { q: '', section: '', status: '' };
+  async function viewStudents() {
+    var d = await api('GET', '/api/students?q=' + encodeURIComponent(stu.q) + '&section=' + stu.section + '&status=' + stu.status);
+    $('view').innerHTML = '<div class="row">' +
+      '<label style="flex:1 1 220px">Search <input id="sQ" value="' + esc(stu.q) + '" placeholder="Name, LRN or ID code"></label>' +
+      '<label style="flex:0 1 220px">Section <select id="sSection"><option value="">All sections</option>' + options(meta.sections, stu.section, secLabel) + '</select></label>' +
+      '<label style="flex:0 1 200px">Status <select id="sStatus">' + plain([['', 'Enrolled'], ['dropped', 'Dropped out'], ['transferred_out', 'Transferred out'], ['graduated', 'Graduated'], ['all', 'Everyone']], stu.status) + '</select></label>' +
+      '<button type="button" class="primary" data-act="addStudent">Add student</button>' +
+      '<button type="button" data-act="importStudents">Import list</button>' +
+      '<button type="button" data-act="printStudents">Print ID cards</button>' +
+      '<button type="button" data-act="codesStudents">Barcodes and QR codes</button></div>' +
+      '<div class="card flush tablewrap"><table><thead><tr><th><input type="checkbox" id="allS" aria-label="Select all"></th><th>LRN / No.</th><th>Name</th><th>Sex</th><th>Section</th><th>ID code</th><th>Parent</th>' + (on('pickup') ? '<th>Pickup</th>' : '') + '<th></th></tr></thead><tbody>' +
+      (d.students.map(function (s) {
+        var badges = (s.blocked ? ' <span class="pill blocked">ID blocked</span>' : '') + (s.status !== 'enrolled' ? ' <span class="pill ' + s.status + '">' + esc(STATUS_LABEL[s.status]) + '</span>' : '');
+        return '<tr><td><input type="checkbox" name="selS" value="' + s.id + '" aria-label="Select"></td><td>' + esc(s.student_no) + '</td><td>' + esc(s.last_name + ', ' + s.first_name + (s.middle_name ? ' ' + s.middle_name : '')) + badges + '</td>' +
+          '<td>' + (s.sex ? esc(s.sex) : '<span class="pill warn">Not set</span>') + '</td><td>' + esc(s.grade + ' ' + s.section_name) + '</td><td class="mono">' + esc(s.code) + '</td>' +
+          '<td>' + esc(s.parent_name) + '<br><span class="faint">' + esc(s.parent_phone) + '</span></td>' +
+          (on('pickup') ? '<td>' + (s.pickup_required ? '<span class="pill info">Required</span><br>' : '') + '<span class="faint">' + esc(s.guardians.join(', ')) + '</span></td>' : '') +
+          '<td class="nowrap"><button class="small" data-act="editStudent" data-id="' + s.id + '">Edit</button> ' +
+          '<button class="small" data-act="blockStudent" data-id="' + s.id + '" data-on="' + (s.blocked ? 0 : 1) + '">' + (s.blocked ? 'Unblock ID' : 'Block ID') + '</button> ' +
+          '<button class="small" style="color:var(--bad)" data-act="deleteStudent" data-id="' + s.id + '">Delete</button></td></tr>';
+      }).join('') || emptyRow(9, 'No students here yet. Add one, or import a list.')) +
+      '</tbody></table></div><p class="faint">' + d.students.length + ' shown</p>';
+    $('view')._students = d.students;
+    var t = 0;
+    $('sQ').addEventListener('input', function () { stu.q = this.value; clearTimeout(t); t = setTimeout(function () { render().then(function () { var el = $('sQ'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }, 300); });
+    $('sSection').addEventListener('change', function () { stu.section = this.value; render(); });
+    $('sStatus').addEventListener('change', function () { stu.status = this.value; render(); });
+    $('allS').addEventListener('change', function () { var on = this.checked; document.querySelectorAll('input[name=selS]').forEach(function (x) { x.checked = on; }); });
+  }
+  function studentForm(s) {
+    s = s || { status: 'enrolled' };
+    if (!meta.sections.length) { openForm('Add a section first', '<p>Create a section under Sections and schedules, then add students.</p>'); return; }
+    var reasonList = '<datalist id="dropReasons">' + DROP_REASONS.map(function (r) { return '<option value="' + esc(r) + '">'; }).join('') + '</datalist>';
+    openForm(s.id ? 'Edit student' : 'Add student',
+      '<div class="row">' + field('LRN or student number', 'fNo', s.student_no, 'required maxlength="40"') +
+      field('ID code', 'fCode', s.code, 'maxlength="64" data-noenter placeholder="Blank = same as LRN"', 'click here and scan the card') + '</div>' +
+      '<div class="row">' + field('Last name', 'fLast', s.last_name, 'required') + field('First name', 'fFirst', s.first_name, 'required') + field('Middle name', 'fMid', s.middle_name) + '</div>' +
+      '<div class="row"><label>Sex <select id="fSex">' + plain([['', 'Choose'], ['M', 'Male'], ['F', 'Female']], s.sex) + '</select></label>' +
+      '<label>Section <select id="fSec">' + options(meta.sections, s.section_id, secLabel) + '</select></label>' +
+      field('Enrolled on', 'fEnr', s.enrolled_on, 'type="date"', 'blank = start of the school year') + '</div>' +
+      (s.id ? '<p class="hint">Changing the section moves the learner from today: their earlier days stay in the old section\'s SF2 (T/O), and the new section shows T/I.</p>' : '') +
+      '<div class="row">' + field('Parent or guardian name', 'fPName', s.parent_name) + field('Parent mobile number', 'fPPhone', s.parent_phone, 'inputmode="tel" placeholder="09171234567"') + '</div>' +
+      check('Transferred in from another school', 'fTin', s.transferred_in) +
+      (on('pickup') ? check('Must be picked up by an authorized guardian (their own scan at dismissal is refused)', 'fPick', s.pickup_required) : '<input type="checkbox" id="fPick" hidden' + (s.pickup_required ? ' checked' : '') + '>') +
+      '<div class="card stack" style="box-shadow:none;background:#FAFBFD"><h3>Enrollment status</h3>' +
+      '<div class="row"><label>Status <select id="fStatus">' + plain(Object.keys(STATUS_LABEL).map(function (k) { return [k, STATUS_LABEL[k]]; }), s.status) + '</select></label>' +
+      field('Date of the change', 'fSDate', s.status_date, 'type="date"') + '</div>' +
+      '<label>Reason (dropped) or school (transferred) <input id="fSReason" list="dropReasons" value="' + esc(s.status_reason || '') + '" maxlength="160"></label>' + reasonList +
+      '<p class="hint">Dropped and transferred learners stay on that month\'s SF2 with the remark, and stop being able to scan.</p></div>',
+      'Save', async function () {
+        await api('POST', '/api/student', { id: s.id, student_no: val('fNo'), code: val('fCode'), last_name: val('fLast'),
+          first_name: val('fFirst'), middle_name: val('fMid'), sex: val('fSex'), section_id: Number(val('fSec')), enrolled_on: val('fEnr'),
+          parent_name: val('fPName'), parent_phone: val('fPPhone'), transferred_in: val('fTin'), pickup_required: val('fPick'),
+          status: val('fStatus'), status_date: val('fSDate'), status_reason: val('fSReason') });
+        closeForm(); render();
+      }, true);
+  }
+  function importForm(kind) {
+    var staff = kind === 'staff';
+    var cols = staff ? '<b>Staff No, Last Name, First Name</b>, and if you have them <b>Position, Phone, Card Code</b>'
+      : '<b>LRN</b> (or student number), <b>Last Name, First Name</b> (or one <b>Name</b> column like DELA CRUZ, JUAN), <b>Grade, Section</b>, and if you have them <b>Middle Name, Sex, Parent/Guardian, Contact Number, Date Enrolled, Card Code</b>';
+    openForm(staff ? 'Import staff' : 'Import a student list',
+      '<p>Choose the <b>Excel file (.xlsx)</b> or CSV as it is. Bantay Tap finds the header row and the columns by their names, so DepEd lists with headers like "LRN", "Learner\'s Name" or "Contact Number" work too. The columns it looks for: ' + cols + '.</p>' +
+      '<p><a href="/api/' + (staff ? 'staff' : 'students') + '/template.xlsx" download>Download an Excel template</a></p>' +
+      '<p class="muted">A card code left blank uses the number. ' + (staff ? '' : 'Sex can be M/F, Male/Female or Lalaki/Babae. Sections that do not exist are created. ') + 'A number that already exists is updated, so you can import a corrected list again.</p>' +
+      '<label>File <input type="file" id="fFile" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>' +
+      (staff ? '' : '<label>If the file has no Grade and Section columns, put everyone in <select id="fSection"><option value="">(the file has Grade and Section)</option>' + options(meta.sections, '', secLabel) + '</select></label>') +
+      '<div id="fResult"></div>',
+      'Import', async function () {
+        var file = $('fFile').files[0];
+        if (!file) { throw new Error('Choose a file first.'); }
+        if (/\.xls$/i.test(file.name)) { throw new Error('Old .xls files cannot be read. In Excel use File > Save As > Excel Workbook (.xlsx).'); }
+        var data = await new Promise(function (ok, bad) {
+          var fr = new FileReader();
+          fr.onload = function () { ok(String(fr.result).split(',')[1] || ''); };
+          fr.onerror = function () { bad(new Error('The file could not be read.')); };
+          fr.readAsDataURL(file);
+        });
+        var body = { file: data, name: file.name };
+        if (!staff && val('fSection')) { body.section_id = Number(val('fSection')); }
+        var r = await api('POST', staff ? '/api/staff/import' : '/api/students/import', body);
+        var LABEL = { student_no: 'Number', staff_no: 'Number', last_name: 'Last name', first_name: 'First name', middle_name: 'Middle name', name: 'Full name',
+          sex: 'Sex', grade: 'Grade', section: 'Section', parent_name: 'Parent', parent_phone: 'Parent phone', enrolled_on: 'Enrolled', code: 'Card code', position: 'Position', phone: 'Phone' };
+        var used = Object.keys(r.columns || {}).map(function (k) { return (LABEL[k] || k) + ' = "' + esc(r.columns[k]) + '"'; }).join(', ');
+        $('fResult').innerHTML = '<p class="okmsg">' + r.added + ' added, ' + r.updated + ' updated.</p>' +
+          (used ? '<p class="faint" style="font-size:13px">Columns used: ' + used + '</p>' : '') +
+          (r.errors.length ? '<p class="err">Not imported:</p><ul>' + r.errors.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>' : '');
+        $('dOk').hidden = true;
+        await loadMeta();
+      });
+  }
+
+  // ===== Guardians and pickup cards =====
+  async function viewGuardians() {
+    var d = await api('GET', '/api/guardians');
+    $('view').innerHTML = '<div class="note">Give each authorized guardian a pickup card. At dismissal they scan it at the gate: their linked students who are inside are logged out as picked up, and the parent is texted. For young learners, tick <b>Must be picked up</b> in the student record so the child cannot leave on their own scan.</div>' +
+      '<div class="row"><button type="button" class="primary" data-act="addGuardian">Add guardian</button><button type="button" data-act="printGuardians">Print pickup cards</button><button type="button" data-act="codesGuardians">Barcodes and QR codes</button></div>' +
+      '<div class="card flush tablewrap"><table><thead><tr><th><input type="checkbox" id="allG" aria-label="Select all"></th><th>Guardian</th><th>Mobile</th><th>Can pick up</th><th>Card code</th><th></th></tr></thead><tbody>' +
+      (d.guardians.map(function (g) {
+        return '<tr><td><input type="checkbox" name="selG" value="' + g.id + '" aria-label="Select"></td><td><b>' + esc(g.name) + '</b>' + (g.active ? '' : ' <span class="pill inactive">Card cancelled</span>') + '<br><span class="faint">' + esc(g.relation) + '</span></td>' +
+          '<td>' + esc(g.phone) + '</td><td>' + g.students.map(function (s) { return esc(s.name) + ' <span class="faint">' + esc(s.section) + '</span>'; }).join('<br>') + '</td>' +
+          '<td class="mono">' + esc(g.code) + '</td><td><button class="small" data-act="editGuardian" data-id="' + g.id + '">Edit</button></td></tr>';
+      }).join('') || emptyRow(6, 'No pickup cards yet.')) + '</tbody></table></div>' +
+      card('Pickups today', '<div class="tablewrap"><table><thead><tr><th>Time</th><th>Student</th><th>Picked up by</th></tr></thead><tbody>' +
+        (d.today.map(function (p) { return '<tr><td>' + esc(niceTime(p.time)) + '</td><td>' + esc(p.student) + '</td><td>' + esc(p.guardian) + '</td></tr>'; }).join('') || emptyRow(3, 'No pickups yet today.')) + '</tbody></table></div>');
+    $('view')._guardians = d.guardians;
+    $('allG').addEventListener('change', function () { var on = this.checked; document.querySelectorAll('input[name=selG]').forEach(function (x) { x.checked = on; }); });
+  }
+  function guardianForm(g) {
+    g = g || { active: 1, students: [] };
+    var chosen = g.students.map(function (s) { return { id: s.id, name: s.name + ' (' + s.section + ')' }; });
+    function chips() {
+      $('gChips').innerHTML = chosen.map(function (s, i) { return '<span class="chip">' + esc(s.name) + '<button type="button" data-rm="' + i + '" aria-label="Remove">×</button></span>'; }).join(' ') || '<span class="faint">No student linked yet</span>';
+    }
+    openForm(g.id ? 'Edit pickup card' : 'Add pickup card',
+      '<div class="row">' + field('Guardian name', 'gName', g.name, 'required') + field('Relation', 'gRel', g.relation, 'placeholder="Mother, Lola, Driver"') + '</div>' +
+      '<div class="row">' + field('Mobile number', 'gPhone', g.phone, 'inputmode="tel"') + field('Card code', 'gCode', g.code, 'data-noenter placeholder="Blank = make one"', 'or click here and scan an existing card') + '</div>' +
+      '<label>Students this guardian can pick up <input id="gSearch" autocomplete="off" placeholder="Type a name to search"></label><div class="choices" id="gResults"></div>' +
+      '<div id="gChips" style="display:flex;flex-wrap:wrap;gap:6px"></div>' + check('Card is valid (untick to cancel a lost card)', 'gActive', g.active),
+      'Save', async function () {
+        var r = await api('POST', '/api/guardian', { id: g.id, name: val('gName'), relation: val('gRel'), phone: val('gPhone'), code: val('gCode'),
+          active: val('gActive'), student_ids: chosen.map(function (s) { return s.id; }) });
+        closeForm(); await render();
+        if (!g.id) { openForm('Card saved', '<p>Card code <b class="mono">' + esc(r.code) + '</b>. Print the card from the list, or write this code on an existing RFID card.</p>'); }
+      }, true);
+    chips();
+    var t = 0;
+    $('gSearch').addEventListener('input', function () {
+      var q = this.value; clearTimeout(t);
+      t = setTimeout(async function () {
+        if (!q.trim()) { $('gResults').innerHTML = ''; return; }
+        var r = await api('GET', '/api/students?q=' + encodeURIComponent(q));
+        $('gResults').innerHTML = r.students.slice(0, 8).map(function (s) {
+          return '<button type="button" data-add="' + s.id + '" data-name="' + esc(s.first_name + ' ' + s.last_name + ' (' + s.grade + ' ' + s.section_name + ')') + '">' + esc(s.last_name + ', ' + s.first_name) + ' · ' + esc(s.grade + ' ' + s.section_name) + '</button>';
+        }).join('') || '<p class="faint">No student found</p>';
+      }, 250);
+    });
+    $('dBody').onclick = function (e) {
+      var add = e.target.closest('[data-add]'), rm = e.target.closest('[data-rm]');
+      if (add) {
+        var id = Number(add.getAttribute('data-add'));
+        if (!chosen.some(function (s) { return s.id === id; })) { chosen.push({ id: id, name: add.getAttribute('data-name') }); }
+        $('gSearch').value = ''; $('gResults').innerHTML = ''; chips(); $('gSearch').focus();
+      }
+      if (rm) { chosen.splice(Number(rm.getAttribute('data-rm')), 1); chips(); }
+    };
+  }
+
+  // ===== Staff =====
+  var staffDate = '';
+  async function viewStaff() {
+    var d = await api('GET', '/api/staff?date=' + staffDate);
+    staffDate = d.date;
+    var here = d.attendance.filter(function (a) { return a.time_in; }).length;
+    var late = d.attendance.filter(function (a) { return a.late; }).length;
+    $('view').innerHTML = '<div class="note">Teachers and staff scan their own ID at the same gate scanner: first scan is time in, the next one is time out. Late after ' + esc(niceTime(d.late_after) || 'not set') + ' (change it in Settings).</div>' +
+      '<div class="row"><label style="flex:0 1 200px">Date <input type="date" id="stDate" value="' + esc(d.date) + '"></label>' +
+      '<button type="button" class="primary" data-act="addStaff">Add staff</button><button type="button" data-act="importStaff">Import list</button><button type="button" data-act="printStaff">Print ID cards</button><button type="button" data-act="codesStaff">Barcodes and QR codes</button></div>' +
+      '<div class="tiles">' + tile(here, 'Timed in', 'ok') + tile(late, 'Late', 'warn') + tile(d.attendance.length - here, 'No time in yet') + '</div>' +
+      card('Attendance on ' + niceDate(d.date), '<div class="tablewrap"><table><thead><tr><th>Name</th><th>Position</th><th>Status</th><th>Time in</th><th>Time out</th></tr></thead><tbody>' +
+        (d.attendance.map(function (a) {
+          return '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.position) + '</td><td><span class="pill ' + a.status + '">' + { present: 'Present', late: 'Late', absent: 'No time in' }[a.status] + '</span></td><td>' + esc(niceTime(a.time_in)) + '</td><td>' + esc(niceTime(a.time_out)) + '</td></tr>';
+        }).join('') || emptyRow(5, 'No staff yet.')) + '</tbody></table></div>') +
+      '<div class="card flush tablewrap"><table><thead><tr><th><input type="checkbox" id="allT" aria-label="Select all"></th><th>Employee no.</th><th>Name</th><th>Position</th><th>Mobile</th><th>ID code</th><th></th></tr></thead><tbody>' +
+      (d.staff.map(function (p) {
+        return '<tr><td><input type="checkbox" name="selT" value="' + p.id + '" aria-label="Select"></td><td>' + esc(p.staff_no) + '</td><td>' + esc(p.last_name + ', ' + p.first_name) + (p.active ? '' : ' <span class="pill inactive">Inactive</span>') + '</td><td>' + esc(p.position) + '</td><td>' + esc(p.phone) + '</td><td class="mono">' + esc(p.code) + '</td>' +
+          '<td><button class="small" data-act="editStaff" data-id="' + p.id + '">Edit</button></td></tr>';
+      }).join('') || emptyRow(7, 'No staff yet. Add one, or import a list.')) + '</tbody></table></div>';
+    $('view')._staff = d.staff;
+    $('stDate').addEventListener('change', function () { staffDate = this.value; render(); });
+    $('allT').addEventListener('change', function () { var on = this.checked; document.querySelectorAll('input[name=selT]').forEach(function (x) { x.checked = on; }); });
+  }
+  function staffForm(p) {
+    p = p || { active: 1 };
+    openForm(p.id ? 'Edit staff' : 'Add staff',
+      '<div class="row">' + field('Employee number', 'pNo', p.staff_no, 'required') + field('ID code', 'pCode', p.code, 'data-noenter placeholder="Blank = employee number"', 'or scan the card') + '</div>' +
+      '<div class="row">' + field('Last name', 'pLast', p.last_name, 'required') + field('First name', 'pFirst', p.first_name, 'required') + '</div>' +
+      '<div class="row">' + field('Position', 'pPos', p.position, 'placeholder="Teacher I, Guard, Librarian"') + field('Mobile number', 'pPhone', p.phone, 'inputmode="tel"') + '</div>' +
+      check('Active', 'pActive', p.active),
+      'Save', async function () {
+        await api('POST', '/api/staff', { id: p.id, staff_no: val('pNo'), code: val('pCode'), last_name: val('pLast'), first_name: val('pFirst'),
+          position: val('pPos'), phone: val('pPhone'), active: val('pActive') });
+        closeForm(); render();
+      });
+  }
+
+  // ===== Library and canteen =====
+  var st = { station: 'library', date: '' };
+  async function viewStations() {
+    if (!on(st.station)) { st.station = on('library') ? 'library' : 'canteen'; }
+    var d = await api('GET', '/api/station/day?station=' + st.station + '&date=' + st.date);
+    st.date = d.date;
+    var lib = st.station === 'library';
+    $('view').innerHTML = '<div class="note">Open <b>http://' + esc(location.host) + '/station</b> on the library or canteen computer or tablet, plug a scanner into it, and sign in with a library or canteen staff account (Dashboard &gt; Accounts). Students and staff scan their usual ID.</div>' +
+      '<div class="row"><label style="flex:0 1 200px">Station <select id="stSel">' + plain([['library', 'Library'], ['canteen', 'Canteen']].filter(function (x) { return on(x[0]); }), st.station) + '</select></label>' +
+      '<label style="flex:0 1 200px">Date <input type="date" id="stDate2" value="' + esc(d.date) + '"></label>' +
+      '<button type="button" data-act="openStation">Open station screen</button></div>' +
+      '<div class="tiles">' + tile(d.visits, lib ? 'Visits' : 'Served', 'ok') + tile(d.people, 'Different people', 'info') + (lib ? tile(d.inside, 'Still inside') : tile(money(d.total), 'Total amount', 'warn')) + '</div>' +
+      '<div class="card flush tablewrap"><table><thead><tr><th>Time</th><th>Name</th><th>Grade / position</th><th>' + (lib ? 'In or out' : 'Amount') + '</th></tr></thead><tbody>' +
+      (d.events.map(function (e) { return '<tr><td>' + esc(niceTime(e.time)) + '</td><td>' + esc(e.name) + '</td><td>' + esc(e.detail) + '</td><td>' + (lib ? '<span class="pill ' + e.action + '">' + (e.action === 'in' ? 'In' : 'Out') + '</span>' : esc(money(e.amount) || 'Served')) + '</td></tr>'; }).join('') ||
+        emptyRow(4, 'Nothing recorded on this date.')) + '</tbody></table></div>';
+    $('stSel').addEventListener('change', function () { st.station = this.value; render(); });
+    $('stDate2').addEventListener('change', function () { st.date = this.value; render(); });
+  }
+
+  // ===== Sections, schedules and holidays =====
+  async function viewSections() {
+    await loadMeta();
+    var h = await api('GET', '/api/holidays?from=' + localISO().slice(0, 4) + '-01-01');
+    $('view').innerHTML =
+      card('Sections', '<div class="tablewrap"><table><thead><tr><th>Grade</th><th>Section</th><th>Schedule</th><th>Adviser</th><th class="num">Learners</th><th></th></tr></thead><tbody>' +
+        (meta.sections.map(function (s) {
+          return '<tr><td>' + esc(s.grade) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.profile_name) + '</td><td>' + esc(s.adviser_name) +
+            '<br><span class="faint">' + esc(s.adviser_phone) + '</span></td><td class="num">' + s.students + '</td>' +
+            '<td><button class="small" data-act="editSection" data-id="' + s.id + '">Edit</button></td></tr>';
+        }).join('') || emptyRow(6, 'No sections yet.')) + '</tbody></table></div>', '<button class="primary small" data-act="addSection">Add section</button>') +
+      card('Schedules', '<p class="muted">Each section follows one schedule. A scan is accepted as logout starting the grace minutes before dismissal. The lunch break, when on, lets students scan out and back in at lunch.</p>' +
+        '<div class="tablewrap"><table><thead><tr><th>Name</th><th>Gate opens</th><th>Late after</th><th>Absent alert</th><th>Lunch break</th><th>Dismissal</th><th>No tap-out check</th><th>Grace</th><th></th></tr></thead><tbody>' +
+        meta.profiles.map(function (p) {
+          return '<tr><td><b>' + esc(p.name) + '</b></td><td>' + niceTime(p.in_open) + '</td><td>' + niceTime(p.late_after) + '</td><td>' + niceTime(p.absent_cutoff) +
+            '</td><td>' + (p.lunch_enabled ? niceTime(p.lunch_out) + ' – ' + niceTime(p.lunch_in) : '<span class="faint">Off</span>') + '</td><td>' + niceTime(p.out_start) + '</td><td>' + (p.noout_check ? niceTime(p.noout_check) : '<span class="faint">' + esc(noOutDefault(p.out_start)) + '</span>') + '</td><td>' + p.grace_min + ' min</td>' +
+            '<td class="nowrap"><button class="small" data-act="editProfile" data-id="' + p.id + '">Edit</button> ' +
+            '<button class="small" data-act="override" data-id="' + p.id + '">Change today only</button></td></tr>';
+        }).join('') + '</tbody></table></div>', '<button class="primary small" data-act="addProfile">Add schedule</button>') +
+      card('Holidays and class suspensions', '<p class="muted">Dates here are not school days: no absent alerts are sent and they are left out of the SF2.</p>' +
+        '<div class="row">' + field('Date', 'hDate', '', 'type="date"') + field('Name', 'hNote', '', 'placeholder="Bonifacio Day, typhoon suspension"') + '<button type="button" data-act="addHoliday">Add</button></div>' +
+        '<div class="tablewrap"><table><tbody>' + (h.holidays.map(function (x) { return '<tr><td class="nowrap">' + esc(niceDate(x.date)) + '</td><td>' + esc(x.note) + '</td><td><button class="small" data-act="delHoliday" data-date="' + esc(x.date) + '">Remove</button></td></tr>'; }).join('') || emptyRow(3, 'None entered.')) + '</tbody></table></div>');
+  }
+  function sectionForm(s) {
+    s = s || {};
+    openForm(s.id ? 'Edit section' : 'Add section',
+      '<div class="row">' + field('Grade level', 'fGrade', s.grade, 'required placeholder="Grade 7"') + field('Section name', 'fName', s.name, 'required placeholder="Rizal"') + '</div>' +
+      '<label>Schedule <select id="fProfile">' + options(meta.profiles, s.profile_id, function (p) { return p.name; }) + '</select></label>' +
+      '<div class="row">' + field('Adviser name', 'fAdv', s.adviser_name, '', 'printed on the SF2') + field('Adviser mobile number', 'fAdvPhone', s.adviser_phone, 'inputmode="tel"', 'daily count and early warning') + '</div>',
+      'Save', async function () {
+        await api('POST', '/api/section', { id: s.id, grade: val('fGrade'), name: val('fName'), profile_id: Number(val('fProfile')),
+          adviser_name: val('fAdv'), adviser_phone: val('fAdvPhone') });
+        closeForm(); render();
+      });
+  }
+  function addMinutes(hhmm, mins) {
+    var t = String(hhmm || '16:00').split(':'), m = Math.min(23 * 60 + 59, Number(t[0]) * 60 + Number(t[1]) + mins);
+    return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  }
+  function noOutDefault(out) { return niceTime(addMinutes(out, 30)); }
+  function profileForm(p) {
+    p = p || { in_open: '05:30', late_after: '07:30', absent_cutoff: '08:00', out_start: '16:00', grace_min: 15, lunch_enabled: 0, lunch_out: '11:30', lunch_in: '13:00' };
+    openForm(p.id ? 'Edit schedule' : 'Add schedule',
+      field('Name', 'fName', p.name, 'required placeholder="Elementary"') +
+      '<div class="row">' + field('Gate opens', 'fOpen', p.in_open, 'type="time" required', 'earliest login') + field('Late after', 'fLate', p.late_after, 'type="time" required') + field('Absent alert', 'fAbsent', p.absent_cutoff, 'type="time" required') + '</div>' +
+      '<div class="row">' + field('Dismissal', 'fOut', p.out_start, 'type="time" required') + field('Grace minutes', 'fGrace', p.grace_min, 'type="number" min="0" max="120" required', 'logout accepted this early') + '</div>' +
+      '<div class="row">' + field('No tap-out check', 'fCheck', p.noout_check || addMinutes(p.out_start, 30), 'type="time" required', 'no tap-out by this time: absent in the afternoon') + '</div>' +
+      '<p class="hint">At this time, a learner who tapped in but has not tapped out is marked absent in the afternoon (◢ on the SF2). Their parent gets a text and the teachers are told, if those are turned on. Set it later if learners often stay for school activities. A later tap-out still counts and removes the mark. On a "Change today only" day, the check moves with the new dismissal.</p>' +
+      '<div class="card stack" style="box-shadow:none;background:#FAFBFD"><h3>Lunch break</h3>' + check('Students scan out and back in at lunch', 'fLunch', p.lunch_enabled) +
+      '<div class="row">' + field('Lunch starts', 'fLOut', p.lunch_out, 'type="time"', 'first scan out accepted') + field('Back by', 'fLIn', p.lunch_in, 'type="time"', 'later return is marked late') + '</div>' +
+      '<p class="hint">Lunch taps are <b>not texted to parents</b>. After the back-by time, the teachers get a lunch check on Telegram and in the portal: who went out and has not come back, and who came back late. A learner who does not come back is absent in the afternoon (◢) on the SF2.</p></div>',
+      'Save', async function () {
+        await api('POST', '/api/profile', { id: p.id, name: val('fName'), in_open: val('fOpen'), late_after: val('fLate'),
+          absent_cutoff: val('fAbsent'), out_start: val('fOut'), grace_min: Number(val('fGrace')),
+          lunch_enabled: val('fLunch'), lunch_out: val('fLOut'), lunch_in: val('fLIn'), noout_check: val('fCheck') });
+        closeForm(); render();
+      });
+  }
+  function overrideForm(p) {
+    openForm('Dismissal today only: ' + p.name,
+      '<p>Use this for a half day or a class suspension. It applies today only and resets tomorrow. Leave it blank to go back to ' + niceTime(p.out_start) + '.</p>' +
+      field('Dismissal today', 'fOut', '', 'type="time"'),
+      'Save', async function () {
+        await api('POST', '/api/override', { profile_id: p.id, out_start: val('fOut') });
+        closeForm(); render();
+      });
+  }
+
+  // ===== Year-end move =====
+  var retain = [];
+  async function viewYearEnd() {
+    await loadMeta();
+    var sy = meta.school_year || '';
+    var m = /^(\d{4})/.exec(sy), next = m ? (Number(m[1]) + 1) + '-' + (Number(m[1]) + 2) : '';
+    var targets = function (s) {
+      return '<option value="stay">Stay in this section</option><option value="graduate">Graduate / completed (no longer enrolled)</option>' +
+        '<optgroup label="Move to">' + meta.sections.filter(function (x) { return x.id !== s.id; }).map(function (x) { return '<option value="to:' + x.id + '">' + esc(secLabel(x)) + '</option>'; }).join('') + '</optgroup>' +
+        '<option value="new">Move to a new section…</option>';
+    };
+    $('view').innerHTML = '<div class="note warn">Use this once at the end of the school year. A backup is made first, so it can be undone by restoring that backup. Attendance history is kept, and SF2 for this school year stays correct after the move: each learner stays in their old section until today, and is in the new section from tomorrow.</div>' +
+      card('1. Where does each section go?', '<div class="tablewrap"><table><thead><tr><th>Section now</th><th class="num">Learners</th><th>Next school year</th></tr></thead><tbody>' +
+        meta.sections.map(function (s) {
+          return '<tr><td><b>' + esc(secLabel(s)) + '</b></td><td class="num">' + s.students + '</td><td><select data-move="' + s.id + '">' + targets(s) + '</select>' +
+            '<div class="row" data-new="' + s.id + '" hidden style="margin-top:8px"><label>New grade <input data-ng="' + s.id + '" placeholder="Grade 8"></label><label>New section <input data-nn="' + s.id + '" value="' + esc(s.name) + '"></label></div></td></tr>';
+        }).join('') + '</tbody></table></div><p class="hint">Moves happen all at once, so Grade 7 can move into Grade 8 Rizal while Grade 8 Rizal moves to Grade 9 Rizal.</p>') +
+      card('2. Learners who don\'t follow their section', '<p class="muted">Add learners who repeat the grade, or who go to a different section than the rest of their class. For each one, choose: stay in their current section, or go to another section.</p><label>Search <input id="rSearch" autocomplete="off" placeholder="Type a name"></label><div class="choices" id="rResults"></div><div id="rChips"></div><p class="hint">To send a learner to a section that the move creates, finish the move first, then change their section in Students.</p>') +
+      card('3. Confirm', '<div class="row">' + field('New school year', 'ySY', next, 'placeholder="2027-2028"') + field('Type MOVE to confirm', 'yConfirm', '', 'autocomplete="off"') + '</div><div class="row"><button type="button" class="primary" data-act="doYearEnd">Move everyone now</button></div><p class="okmsg" id="yMsg"></p>');
+    function chips() {
+      $('rChips').innerHTML = retain.length ? '<div class="tablewrap"><table><thead><tr><th>Learner</th><th>Next school year</th><th></th></tr></thead><tbody>' + retain.map(function (s, i) {
+        return '<tr><td>' + esc(s.name) + '</td><td><select data-rto="' + i + '"><option value="">Stay in ' + esc(s.section) + ' (repeat)</option><optgroup label="Go to">' +
+          meta.sections.filter(function (x) { return x.id !== s.section_id; }).map(function (x) { return '<option value="' + x.id + '"' + (s.to === x.id ? ' selected' : '') + '>' + esc(secLabel(x)) + '</option>'; }).join('') +
+          '</optgroup></select></td><td><button type="button" class="ghost" data-rrm="' + i + '">Remove</button></td></tr>';
+      }).join('') + '</tbody></table></div>' : '<span class="faint">None</span>';
+    }
+    chips();
+    document.querySelectorAll('[data-move]').forEach(function (sel) {
+      sel.addEventListener('change', function () { document.querySelector('[data-new="' + sel.getAttribute('data-move') + '"]').hidden = sel.value !== 'new'; });
+    });
+    var t = 0;
+    $('rSearch').addEventListener('input', function () {
+      var q = this.value; clearTimeout(t);
+      t = setTimeout(async function () {
+        if (!q.trim()) { $('rResults').innerHTML = ''; return; }
+        var r = await api('GET', '/api/students?q=' + encodeURIComponent(q));
+        $('rResults').innerHTML = r.students.slice(0, 8).map(function (s) { return '<button type="button" data-radd="' + s.id + '" data-sec="' + s.section_id + '" data-secname="' + esc(s.grade + ' ' + s.section_name) + '" data-name="' + esc(s.last_name + ', ' + s.first_name + ' (' + s.grade + ' ' + s.section_name + ')') + '">' + esc(s.last_name + ', ' + s.first_name) + ' · ' + esc(s.grade + ' ' + s.section_name) + '</button>'; }).join('');
+      }, 250);
+    });
+    $('rResults').parentNode.onclick = function (e) {
+      var add = e.target.closest('[data-radd]'), rm = e.target.closest('[data-rrm]');
+      if (add) { var id = Number(add.getAttribute('data-radd')); if (!retain.some(function (s) { return s.id === id; })) { retain.push({ id: id, name: add.getAttribute('data-name'), section_id: Number(add.getAttribute('data-sec')), section: add.getAttribute('data-secname'), to: 0 }); } $('rResults').innerHTML = ''; $('rSearch').value = ''; chips(); }
+      if (rm) { retain.splice(Number(rm.getAttribute('data-rrm')), 1); chips(); }
+    };
+    $('rChips').onchange = function (e) { var sel = e.target.closest('[data-rto]'); if (sel) { retain[Number(sel.getAttribute('data-rto'))].to = Number(sel.value) || 0; } };
+  }
+  async function doYearEnd() {
+    if (val('yConfirm').trim().toUpperCase() !== 'MOVE') { throw new Error('Type MOVE in the box to confirm.'); }
+    var moves = [];
+    document.querySelectorAll('[data-move]').forEach(function (sel) {
+      var id = Number(sel.getAttribute('data-move')), v = sel.value;
+      if (v === 'stay') { return; }
+      if (v === 'graduate') { moves.push({ section_id: id, action: 'graduate' }); }
+      else if (v === 'new') { moves.push({ section_id: id, action: 'move', new_grade: document.querySelector('[data-ng="' + id + '"]').value, new_name: document.querySelector('[data-nn="' + id + '"]').value }); }
+      else { moves.push({ section_id: id, action: 'move', to_section_id: Number(v.slice(3)) }); }
+    });
+    if (!moves.length) { throw new Error('Every section is set to stay. Choose where they go first.'); }
+    var r = await api('POST', '/api/promote', { moves: moves, exceptions: retain.map(function (s) { return { id: s.id, to_section_id: s.to || null }; }), school_year: val('ySY') });
+    retain = [];
+    await viewYearEnd();
+    $('yMsg').textContent = 'Done: ' + r.moved + ' moved, ' + r.graduated + ' graduated, ' + r.retained + ' stayed in their section, ' + r.transferred + ' moved one by one. Backup saved: ' + r.backup;
+  }
+
+  // ===== Messages =====
+  async function viewMessages() {
+    var d = await api('GET', '/api/sms');
+    var c = d.counts;
+    $('view').innerHTML = (d.mode === 'simulate' ? '<div class="note warn">Texts are in <b>test mode</b>: nothing is sent to phones. Choose a sending mode in Settings &gt; Text messages.</div>' : '') +
+      (d.error ? '<div class="note bad">Last problem: ' + esc(d.error) + '</div>' : '') +
+      '<div class="tiles">' + tile(c.queued || 0, 'Waiting', 'info') + tile(c.sent || 0, 'Sent', 'ok') + tile(c.simulated || 0, 'Test mode') + tile(c.failed || 0, 'Failed', 'bad') + '</div>' +
+      card('Send an announcement to parents', '<div class="row"><label style="flex:0 1 300px">Send to <select id="aSection"><option value="">All parents</option>' + options(meta.sections, '', secLabel) + '</select></label></div>' +
+        '<label>Message <span class="hint">the school name is added in front</span><textarea id="aBody" maxlength="320" placeholder="General PTA meeting on Friday at 3 PM."></textarea></label>' +
+        '<div class="between"><span class="faint" id="aCount">0 characters</span><div class="row"><span id="aMsg" class="okmsg"></span><button class="primary" data-act="announce">Send</button></div></div>') +
+      card('Latest messages', '<div class="tablewrap"><table><thead><tr><th>Made</th><th>To</th><th>Type</th><th>Status</th><th>Message</th></tr></thead><tbody>' +
+        (d.messages.map(function (m) {
+          var st = m.status === 'queued' && m.attempts ? 'queued' : m.status;
+          return '<tr><td class="nowrap">' + esc(m.created_at.slice(5, 16)) + '</td><td class="nowrap">' + esc(m.phone) + '</td><td>' + esc(m.kind.replace(/_/g, ' ')) + '</td><td><span class="pill ' + esc(st) + '">' + esc(m.status === 'queued' && m.attempts ? 'retrying' : m.status) + '</span>' +
+            (m.status === 'sent' && m.sent_at ? '<br><span class="faint">sent ' + esc(m.sent_at.slice(11, 19)) + (m.channel ? ' · ' + esc(m.channel) : '') + '</span>' : '') + (m.error ? '<br><span class="faint">' + esc(m.error) + '</span>' : '') + '</td><td>' + esc(m.body) + '</td></tr>';
+        }).join('') || emptyRow(5, 'No messages yet.')) + '</tbody></table></div>',
+        ((c.failed || c.queued) ? '<button class="small" data-act="retry">Retry now</button>' : '') + '<button class="small" data-act="refresh">Refresh</button>');
+    $('aBody').addEventListener('input', function () { var n = this.value.length + (status.school || '').length + 2; $('aCount').textContent = n + ' characters · ' + Math.max(1, Math.ceil(n / 160)) + ' text' + (n > 160 ? 's' : '') + ' per parent'; });
+  }
+
+  // ===== Settings =====
+  var TPL = [['tpl_in', 'Arrival'], ['tpl_late', 'Late arrival'], ['tpl_out', 'Departure'], ['tpl_pm_only', 'Afternoon only (no morning tap-in)'], ['tpl_early', 'Early exit'], ['tpl_pickup', 'Picked up by a guardian'],
+             ['tpl_absent', 'Absent this morning'], ['tpl_absent_day', 'Absent the whole day (after dismissal)'], ['tpl_noout', 'No time-out (to parents)'], ['tpl_count', 'Daily count to teachers'], ['tpl_noout_teacher', 'No time-out list to teachers'],
+             ['tpl_warning', 'Early warning to adviser'], ['tpl_emergency', 'Emergency alert to responders'], ['tpl_false_alarm', 'False alarm'], ['tpl_parents_emergency', 'Emergency notice to parents']];
+  var TOGGLES = [['sms_in', 'Arrival on time'], ['sms_late', 'Late arrival'], ['sms_out', 'Departure'], ['sms_pickup', 'Picked up by a guardian'],
+                 ['sms_absent', 'Absent this morning (to parents)'], ['sms_absent_day', 'Absent the whole day (to parents)'], ['sms_noout', 'No tap-out at dismissal (to parents)'], ['sms_count', 'Daily count to teachers'], ['sms_noout_teacher', 'No time-out list to teachers'], ['sms_warning', 'Early warning to teachers']];
+  var MODES = [['simulate', 'Test mode', 'Nothing is sent. See what would go out under Messages.'],
+               ['android', 'Android phones (free)', 'Sends from your own SIMs with the Bantay Tap SMS app. Works without internet.'],
+               ['semaphore', 'Semaphore', 'Philippine SMS service. Shows your school as the sender. Needs internet.'],
+               ['http', 'Other online service', 'Any SMS service with a web API (iTexMo, M360, Movider...).'],
+               ['modem', 'USB modem with a SIM', 'Sends from a prepaid SIM in a 4G LTE USB modem. Works without internet.']];
+  // ---- Android phones (Bantay Tap SMS app) and gate tablets ----
+  var d_sticky = true;
+  function phoneCard(dv) {
+    var bat = dv.battery == null ? '' : ' · battery ' + esc(dv.battery) + '%' + (dv.charging ? ' charging' : ' <b class="bad-text">NOT charging</b>');
+    var sims = dv.sims.map(function (sm) {
+      var net = sm.carrier || 'Unknown network';
+      return '<div class="between simrow"><span><b>SIM ' + (sm.slot + 1) + '</b> · ' + esc(net) + ' · ' + sm.sent_today + ' sent today' +
+        (d_sticky ? ' · ' + sm.parents + ' parent' + (sm.parents === 1 ? '' : 's') : '') +
+        (sm.failed_today ? ' · <span class="bad-text">' + sm.failed_today + ' failed</span>' : '') +
+        (sm.paused ? ' <span class="pill failed">Paused</span><br><small class="bad-text">' + esc(sm.reason) + '</small>' : '') + '</span>' +
+        (sm.paused ? '<button type="button" class="small" data-act="resumeSim" data-id="' + dv.id + '" data-slot="' + sm.slot + '">Resume</button>' : '') + '</div>';
+    }).join('') || '<p class="muted">No SIM found. Check that the app is allowed to read the phone state, and that a SIM is inserted.</p>';
+    return '<div class="phonecard"><div class="between"><span><b>' + esc(dv.name) + '</b> ' + (dv.online ? '<span class="pill sent">Online</span>' : '<span class="pill failed">Offline</span>') +
+      '<br><small class="muted">' + esc(dv.model || 'Android') + (dv.app ? ' · app ' + esc(dv.app) : '') + bat + (dv.online ? '' : ' · last seen ' + esc(dv.last_seen || 'never')) + '</small></span>' +
+      '<button type="button" class="small" data-act="removePhone" data-id="' + dv.id + '" data-name="' + esc(dv.name) + '">Remove</button></div>' +
+      (dv.notice ? '<div class="note warn">' + esc(dv.notice) + '</div>' : '') + sims + '</div>';
+  }
+  async function loadPhones() {
+    var box = $('phoneList'); if (!box) { return; }
+    clearTimeout(loadPhones._t);
+    try {
+      var d = await api('GET', '/api/phones');
+      d_sticky = !!(d.settings && d.settings.sticky);
+      var summary = d.waiting ? 'Waiting: <b>' + d.waiting + '</b> text' + (d.waiting === 1 ? '' : 's') + (d.eta_minutes != null ? ' · about ' + d.eta_minutes + ' min to send' : '') : 'No texts waiting.';
+      box.innerHTML = '<div class="between"><span>' + summary + ' · <b>' + d.active_sims + '</b> SIM' + (d.active_sims === 1 ? '' : 's') + ' ready' + (d.quiet ? ' · <span class="pill">Quiet hours</span>' : '') + '</span>' +
+        '<button type="button" class="primary small" data-act="pairPhone">Pair a phone</button></div>' +
+        (d.devices.length ? d.devices.map(phoneCard).join('') : '<p class="muted">No phone paired yet. Select <b>Pair a phone</b> and follow the steps.</p>') +
+        (d_sticky && d.devices.length ? '<div class="between"><small class="muted">Each parent always gets texts from the same SIM. After adding a phone or tablet, you can split the parents evenly again.</small><button type="button" class="small" data-act="spreadAgain">Split parents again</button></div>' : '') +
+        (d.devices.length && !d.devices.some(function (x) { return x.online; }) ? '<div class="note bad">No phone is online, so no texts are going out. Check that the phone is on, on the school WiFi, and that the Bantay Tap SMS app is running.</div>' : '');
+    } catch (err) { box.innerHTML = '<p class="err">' + esc(err.message) + '</p>'; }
+    loadPhones._t = setTimeout(function () { if ($('phoneList') && !$('phoneList').closest('[hidden]')) { loadPhones(); } }, 10000);
+  }
+  async function loadGates() {
+    var box = $('gateList'); if (!box) { return; }
+    try {
+      var d = await api('GET', '/api/phones');
+      if (d.lan && d.lan.length) { $('gateAddr').textContent = d.lan[0] + '/gate'; }
+      box.innerHTML = d.gates.length ? '<table><tbody>' + d.gates.map(function (g) {
+        return '<tr><td><b>' + esc(g.name) + '</b> ' + (g.online ? '<span class="pill sent">Online</span>' : '<span class="pill">Last seen ' + esc(g.last_seen || '-') + '</span>') +
+          '<br><small class="muted">Set up ' + esc(g.created_at) + ' by ' + esc(g.created_by) + '</small></td><td><button type="button" class="small" data-act="removeGate" data-id="' + g.id + '" data-name="' + esc(g.name) + '">Remove</button></td></tr>';
+      }).join('') + '</tbody></table>' : '<p class="muted">No gate tablet set up yet.</p>';
+    } catch (err) { box.innerHTML = ''; }
+  }
+  async function pairPhone() {
+    var before = (await api('GET', '/api/phones')).devices.length;
+    var p = await api('POST', '/api/phones/pair', {});
+    openForm('Pair a phone or tablet',
+      '<ol class="steps"><li>Connect the Android phone or tablet to the <b>school WiFi</b> and install the <b>Bantay Tap</b> app' + (p.apk ? ': open <b class="mono">' + esc(p.apk) + '</b> in the phone\'s browser' : ' (the APK from Kleis Technology)') + '.</li>' +
+      '<li>Point the phone\'s <b>Camera</b> at this QR code and tap the link, or open the app and type the address and code.</li>' +
+      '<li>Allow everything the app asks for: <b>SMS</b>, <b>phone</b>, <b>notifications</b>, and <b>no battery limits</b>.</li></ol>' +
+      '<div class="pairbox">' + (p.qr ? '<div class="qr">' + p.qr + '</div>' : '') +
+      '<div><p class="muted">Address</p><p class="big mono">' + esc((p.address || 'No network found').replace('http://', '')) + '</p>' +
+      '<p class="muted">Pairing code</p><p class="big mono">' + esc(p.code.slice(0, 3) + ' ' + p.code.slice(3)) + '</p>' +
+      '<p class="faint">The code works once, for ' + p.minutes + ' minutes.</p></div></div><p id="pairWait" class="muted">Waiting for the phone...</p>', '', null, true);
+    var tries = 0;
+    (async function wait() {
+      if ($('overlay').hidden || ++tries > p.minutes * 20) { return; }
+      try {
+        var d = await api('GET', '/api/phones');
+        if (d.devices.length > before) {
+          $('pairWait').className = 'okmsg'; $('pairWait').textContent = 'Paired: ' + d.devices[d.devices.length - 1].name + '. You can close this window.';
+          loadPhones(); return;
+        }
+      } catch (e) { /* keep waiting */ }
+      setTimeout(wait, 3000);
+    })();
+  }
+
+  async function viewSettings() {
+    var d = await api('GET', '/api/settings'), s = d.settings;
+    var tog = function (k) { return s[k] === '1'; };
+    $('view').innerHTML =
+      card('Features', '<p class="muted">Turn on only what your school uses. Turned-off features are hidden from the menus and their cards or IDs are refused at the scanner. Nothing already recorded is deleted.</p>' +
+        '<div class="choicecards">' + [['feature_pickup', 'Pickup cards', 'Guardians scan a card to pick up students at dismissal.'],
+          ['feature_staff', 'Staff attendance', 'Teachers and staff scan in and out at the gate.'],
+          ['feature_library', 'Library station', 'Students and staff scan in and out at the library.'],
+          ['feature_canteen', 'Canteen station', 'Record meals or purchases at the canteen.']].map(function (f) {
+          return '<label><input type="checkbox" id="' + f[0] + '"' + (tog(f[0]) ? ' checked' : '') + '><span><b>' + f[1] + '</b><small>' + f[2] + '</small></span></label>';
+        }).join('') + '</div><div class="row"><button class="primary" data-act="saveFeatures">Save</button><span class="okmsg" id="mFeat"></span></div>') +
+      card('School', '<div class="row">' + field('School name', 'school_name', s.school_name) + field('DepEd School ID', 'school_id', s.school_id) + field('School year', 'school_year', s.school_year, 'placeholder="2026-2027"') + '</div>' +
+        '<div class="row">' + field('School address', 'school_address', s.school_address) + field('School head (printed on the SF2)', 'school_head', s.school_head) + '</div>' +
+        field('Emergency contact line', 'emergency_contact', s.emergency_contact, '', 'name and number shown in the emergency alert') +
+        '<div class="row"><button class="primary" data-act="saveSchool">Save</button><span class="okmsg" id="mSchool"></span></div>') +
+
+      card('Text messages', '<div class="choicecards">' + MODES.map(function (m) {
+          return '<label><input type="radio" name="sms_mode" value="' + m[0] + '"' + (s.sms_mode === m[0] ? ' checked' : '') + '><span><b>' + m[1] + '</b><small>' + m[2] + '</small></span></label>';
+        }).join('') + '</div>' +
+        '<div class="row" id="senderRow">' + field('Sender name', 'sms_sender', s.sms_sender, 'maxlength="11" placeholder="Up to 11 letters or digits"', 'what parents see as the sender (online services)') +
+        '<div style="flex:1 1 200px" class="muted" id="senderPrev"></div></div>' +
+        '<div data-mode="semaphore" class="stack"><div class="note">Create an account at <b>semaphore.co</b>, load credits, and register your sender name there (Account &gt; Sender Names). Texts with a sender name that Semaphore has not approved yet are refused, so leave the box above blank until it is approved.</div>' +
+          field('Semaphore API key', 'semaphore_apikey', s.semaphore_apikey, 'autocomplete="off"') + '</div>' +
+        '<div data-mode="http" class="stack"><div class="note">Fill in what your SMS service\'s API guide says. You can use {phone} (+639...), {phone63} (639...), {phone09} (09...), {message}, {sender} and {apikey}.</div>' +
+          field('Address (URL)', 'http_url', s.http_url, 'placeholder="https://..."') +
+          '<div class="row"><label>Method <select id="http_method">' + plain(['POST', 'GET'], s.http_method) + '</select></label><label>Body format <select id="http_format">' + plain([['form', 'Form fields'], ['json', 'JSON']], s.http_format) + '</select></label>' +
+          field('API key or token', 'http_apikey', s.http_apikey, 'autocomplete="off"') + '</div>' +
+          '<label>Body <textarea id="http_body" class="mono">' + esc(s.http_body) + '</textarea></label>' +
+          '<label>Extra headers <span class="hint">one per line, like Authorization: Bearer {apikey}</span><textarea id="http_headers" class="mono">' + esc(s.http_headers) + '</textarea></label></div>' +
+        '<div data-mode="android" class="stack"><div class="note">Install the <b>Bantay Tap SMS</b> app on an Android phone or tablet with a SIM, connect it to the school WiFi, and pair it here. It sends the texts through its SIM cards (load or an unlimited-text promo), even when the internet is down. Bantay Tap paces each SIM so it looks like a person texting, and shares the texts between all paired SIMs.</div>' +
+          '<div id="phoneList" class="stack"><p class="muted">Loading phones...</p></div>' +
+          '<h3>Pace and limits</h3><div class="row">' +
+            field('Shortest gap (seconds)', 'sms_gap_min', s.sms_gap_min, 'type="number" min="2" max="300"', 'used when many texts are waiting') +
+            field('Longest gap (seconds)', 'sms_gap_max', s.sms_gap_max, 'type="number" min="2" max="300"', 'used when few are waiting') +
+            field('Daily limit per SIM', 'sms_daily_limit', s.sms_daily_limit, 'type="number" min="1"', 'emergencies can go over it') +
+            field('Pause a SIM after', 'sms_pause_after', s.sms_pause_after, 'type="number" min="1" max="100"', 'failed texts in a row (paused 30 minutes)') + '</div>' +
+          check('Same number for each parent: every parent always gets texts from the same SIM, and parents are split evenly over the SIMs (sticky sender)', 'sms_sticky', s.sms_sticky !== '0') +
+          check('Send from a SIM on the parent\'s network when one is free (Globe to Globe, Smart to Smart)', 'sms_netmatch', s.sms_netmatch !== '0') +
+          '<p class="hint">If every SIM has an unlimited-text promo to all networks, turn network matching off. Then the parents are split evenly over all SIMs, even when most parents are on one network.</p>' +
+          '<div class="row"><label>If the phones cannot keep up, use <select id="sms_phone_fallback">' + plain([['', 'Nothing (texts wait for the phones)'], ['semaphore', 'Semaphore'], ['http', 'Other online service'], ['modem', 'USB modem']], s.sms_phone_fallback) + '</select></label>' +
+            field('after waiting (minutes)', 'sms_phone_fallback_after', s.sms_phone_fallback_after, 'type="number" min="1" max="240"', 'or at once when no phone is online') + '</div></div>' +
+        '<div data-mode="modem" class="stack"><div class="note">Use a <b>4G LTE</b> USB modem that shows a COM port for AT commands (for example a SIM7600 or Quectel EC25 USB dongle). 2G and 3G modems stop working when the networks shut down. Put in a prepaid Smart, Globe or DITO SIM with an unlimited-text promo, and register the SIM. Find the port in Device Manager under Ports. Install pyserial if you run from source.</div></div>' +
+        '<div class="row" data-modem-fields>' + field('Modem port', 'modem_port', s.modem_port, 'placeholder="COM3"') + field('Modem speed', 'modem_baud', s.modem_baud) + '</div>' +
+        '<div data-fallback>' + check('If the internet is down, send through the USB modem instead', 'sms_fallback', s.sms_fallback === 'modem') + '</div>' +
+        '<h3 style="margin-top:6px">Quiet hours</h3><div class="row">' + field('No texts from', 'sms_quiet_start', s.sms_quiet_start, 'type="time"') + field('until', 'sms_quiet_end', s.sms_quiet_end, 'type="time"', 'only emergency texts are sent in between; texts not sent on their day are dropped') + '</div>' +
+        '<h3 style="margin-top:6px">Send a text for</h3><div class="grid2" style="gap:6px">' + TOGGLES.map(function (t) { return check(t[1], t[0], tog(t[0])); }).join('') + '</div>' +
+          '<p class="hint"><b>Exceptions only</b> (fewer texts, for big schools): untick <i>Arrival on time</i> and <i>Departure</i>. Parents still get a text when their child is late, absent, leaves early or does not tap out.</p>' +
+        (s.sms_last_error ? '<div class="note bad">Last problem: ' + esc(s.sms_last_error) + '</div>' : '') +
+        '<div class="row"><button class="primary" data-act="saveSms">Save</button><span class="okmsg" id="mSms"></span></div>' +
+        '<div class="row" style="border-top:1px solid var(--line-2);padding-top:14px">' + field('Send a test text to', 'testPhone', '', 'inputmode="tel" placeholder="09171234567"') + '<button type="button" data-act="testSms">Send test</button></div><p id="mTest" class="okmsg"></p>') +
+
+      card('Telegram for teachers', '<p class="muted">Teachers get the attendance of their sections in their portal (the bell) and, if they connect it, in <b>Telegram</b>: the count after the absent cutoff, and the learners who did not tap out after dismissal. You get the whole school. Telegram is free and needs internet on this computer.</p>' +
+        (s.tg_bot ? '<p><span class="pill sent">Bot ready</span> @' + esc(s.tg_bot) + ' · ' + s.tg_linked + ' account' + (s.tg_linked === 1 ? '' : 's') + ' connected</p>' :
+          '<ol class="steps"><li>In Telegram, open <b>@BotFather</b> and send <b>/newbot</b>.</li><li>Give it a name (like "' + esc((s.school_name || 'School') + ' Attendance') + '") and a username ending in <b>bot</b>.</li><li>BotFather answers with a <b>token</b> (like 123456789:ABC...). Paste it below and select <b>Save</b>.</li><li>Each teacher then opens <b>Notifications</b> in their portal and selects <b>Connect Telegram</b>.</li></ol>') +
+        (s.tg_error ? '<div class="note bad">Last problem: ' + esc(s.tg_error) + '</div>' : '') +
+        '<div class="row">' + field('Bot token', 'tg_token', s.tg_token, 'autocomplete="off" spellcheck="false" placeholder="123456789:ABCdef..."') + '</div>' +
+        check('Send each section\'s count (present, late, absent) after the absent cutoff', 'notify_morning', tog('notify_morning')) +
+        check('Include the names of the absent learners in that message', 'notify_absent_names', tog('notify_absent_names')) +
+        check('After dismissal, send the learners who did not tap out', 'notify_dismissal', tog('notify_dismissal')) +
+        check('Lunch check after the back-by time: who has not come back, and who came back late (schedules with a lunch break)', 'notify_lunch', tog('notify_lunch')) +
+        check('Send the early warning (learners at high risk of dropping out)', 'notify_warning', tog('notify_warning')) +
+        '<div class="note">Every teacher always gets these in the portal and, once connected, on Telegram. Texts go only to accounts where you tick <b>Also send this account\'s notifications by text</b> (Accounts &gt; Edit), and only for the kinds turned on under <b>Text messages</b>.</div>' +
+        '<div class="row">' + field('No tap-out check for schedules without their own time (minutes after dismissal)', 'noout_after', s.noout_after, 'type="number" min="0" max="240"', 'each schedule can set its own time in Sections and schedules') + '</div>' +
+        '<div class="row"><button type="button" class="primary" data-act="saveTelegram">Save</button><button type="button" data-act="testNotify">Send me a test</button><span id="mTg" class="okmsg"></span></div>') +
+
+      card('Scanners', '<div class="note">Most USB and Bluetooth barcode scanners and RFID readers work as a keyboard and need <b>no setup</b>: plug it in (or pair it in Windows Settings &gt; Bluetooth) and scan on the gate screen. If a Bluetooth scanner does not type, set it to <b>HID / keyboard mode</b> by scanning the setup barcode in its manual, and set its suffix to <b>Enter</b> (Tab or none also work).</div>' +
+        '<label>Test a scanner here <span class="hint">click the box and scan a card</span><input id="scanTest" data-noenter autocomplete="off" placeholder="Scan now"></label><p id="scanResult" class="muted"></p>' +
+        '<h3>Gate tablets</h3><p class="muted">A tablet or another computer on the school WiFi can be the gate screen. On an Android tablet, pair the <b>Bantay Tap</b> app (Text messages &gt; Pair a phone) and tap <b>Open the gate screen</b>. Or, in any browser, open <b class="mono" id="gateAddr">http://(this computer):8765/gate</b> and sign in once with an admin or guard account. USB (OTG) and Bluetooth scanners on the tablet both work at the same time.</p><div id="gateList"></div>' +
+        '<h3>Scanners that show up as a COM port</h3><p class="muted">Some scanners connect as a COM port instead (USB "virtual COM" mode, or Bluetooth "SPP" mode). Turn this on to read them too.</p>' +
+        check('Also read COM-port scanners', 'scanner_serial', tog('scanner_serial')) +
+        '<div class="row"><label>Port <select id="scanner_port"><option value="auto">All COM ports (except the SMS modem)</option></select></label>' + field('Speed (baud)', 'scanner_baud', s.scanner_baud) + '</div>' +
+        '<p class="muted" id="scanStatus">Checking ports...</p><div id="scanRaw"></div>' +
+        '<div class="row"><button class="primary" data-act="saveScanner">Save</button><button type="button" data-act="refreshScanner">Refresh</button><span class="okmsg" id="mScanner"></span></div>') +
+
+      '<div class="grid2">' +
+      card('Early warning and staff', '<p class="muted">A student shows on Early warning when one of these is reached in the last 20 school days.</p>' +
+        '<div class="row">' + field('Absences in a row', 'warn_streak', s.warn_streak, 'type="number" min="1" max="60"') + field('Absent % of days', 'warn_rate', s.warn_rate, 'type="number" min="1" max="100"') + field('Late arrivals', 'warn_late', s.warn_late, 'type="number" min="1" max="60"') + '</div>' +
+        field('Staff are late after', 'staff_late_after', s.staff_late_after, 'type="time"') +
+        '<div class="row"><button class="primary" data-act="saveWarn">Save</button><span class="okmsg" id="mWarn"></span></div>') +
+      card('Teacher messages to parents', '<p class="muted">Teachers can text the parents of their own sections, for example about a class meeting. Each text costs SMS credit or load, so you can set a daily limit.</p>' +
+        check('Let teachers send messages to their parents', 'teacher_messages', tog('teacher_messages')) +
+        field('Messages per teacher per day', 'teacher_msg_limit', s.teacher_msg_limit, 'type="number" min="1" max="50"') +
+        '<div class="row"><button class="primary" data-act="saveTeacherMsg">Save</button><span class="okmsg" id="mTMsg"></span></div>') +
+      card('Accounts and gate PINs', '<p class="muted">Everyone signs in with their own account: admins, teachers, guards and library or canteen staff. Guards and admins use their personal gate PIN for early exit, manual entry and the emergency alert, so the log shows who did it.</p>' +
+        '<div class="row"><button type="button" data-tab-go="accounts">Open Accounts</button></div>') + '</div>' +
+
+      card('Message wording', '<p class="muted">Words in braces are filled in: {school} {name} {time} {reason} {guardian} {section} {names} {present} {late} {absent} {address} {contact}. Keep each under 160 characters to send as one text.</p>' +
+        '<div class="grid2">' + TPL.map(function (t) { return '<label>' + t[1] + ' <textarea id="' + t[0] + '" maxlength="300">' + esc(s[t[0]]) + '</textarea></label>'; }).join('') + '</div>' +
+        '<div class="row"><button class="primary" data-act="saveTpl">Save</button><span class="okmsg" id="mTpl"></span></div>') +
+
+      '<div class="grid2">' +
+      card('Emergency responders', '<p class="muted">These numbers get the emergency alert. Agree with each office first on which number to use.</p>' +
+        '<table><tbody>' + (d.contacts.map(function (k) { return '<tr><td>' + esc(k.name) + '</td><td>' + esc(k.phone) + '</td><td><button class="small" data-act="delContact" data-id="' + k.id + '">Remove</button></td></tr>'; }).join('') || emptyRow(3, 'No responders saved yet.')) + '</tbody></table>' +
+        '<div class="row">' + field('Name', 'cName', '', 'placeholder="Police station"') + field('Mobile number', 'cPhone', '', 'inputmode="tel"') + '<button data-act="addContact">Add</button></div><p class="err" id="mContact"></p>') +
+      card('Backup', '<p>Last backup: <b>' + esc(s.last_backup || 'none yet') + '</b></p><p class="muted">A backup is made every day after 12 noon, and before a year-end move, in this folder:</p><p class="mono">' + esc(s.backup_dir) + '</p><p class="muted">Copy that folder to a USB drive or cloud folder kept elsewhere.</p>' +
+        '<div class="row"><button data-act="backup">Back up now</button><span class="okmsg" id="mBackup"></span></div>') + '</div>' +
+
+      card('About', '<div class="between"><img src="/static/img/kleis-logo.png" alt="Kleis Technology" style="width:180px"><div class="muted" style="flex:1;min-width:220px">Bantay Tap ' + esc(d.version) + ' by Kleis Technology<br>Data folder: <span class="mono">' + esc(s.data_dir) + '</span></div>' +
+        (d.local ? '<button type="button" class="danger" data-act="stopApp">Stop Bantay Tap</button>' : '') + '</div>');
+
+    function showMode() {
+      var m = (document.querySelector('input[name=sms_mode]:checked') || {}).value;
+      var backup = m === 'android' ? val('sms_phone_fallback') : '';
+      document.querySelectorAll('[data-mode]').forEach(function (el) { var k = el.getAttribute('data-mode'); el.hidden = k !== m && k !== backup; });
+      document.querySelector('[data-fallback]').hidden = !(m === 'semaphore' || m === 'http');
+      document.querySelector('[data-modem-fields]').hidden = !(m === 'modem' || backup === 'modem' || (val('sms_fallback') && m !== 'android'));
+      $('senderRow').hidden = !(m === 'semaphore' || m === 'http' || backup === 'semaphore' || backup === 'http');
+      if (m === 'android') { loadPhones(); }
+    }
+    function prev() {
+      var v = (val('sms_sender') || '').replace(/[^A-Za-z0-9 ]/g, '').slice(0, 11).trim() || s.sender_preview;
+      $('senderPrev').innerHTML = 'Parents will see: <b>' + esc(v || '(the service\'s default)') + '</b>';
+    }
+    document.querySelectorAll('input[name=sms_mode]').forEach(function (r) { r.addEventListener('change', showMode); });
+    $('sms_fallback').addEventListener('change', showMode);
+    $('sms_phone_fallback').addEventListener('change', showMode);
+    loadGates();
+    $('sms_sender').addEventListener('input', prev);
+    showMode(); prev();
+    $('scanTest').addEventListener('keydown', function () { if (!this._t0) { this._t0 = Date.now(); } });
+    $('scanTest').addEventListener('keyup', async function (e) {
+      if (e.key !== 'Enter' && e.key !== 'Tab') { return; }
+      var code = this.value.trim(), ms = Date.now() - (this._t0 || Date.now());
+      this.value = ''; this._t0 = 0;
+      if (!code) { return; }
+      var r = await api('GET', '/api/lookup?code=' + encodeURIComponent(code));
+      var speed = code.length > 2 ? Math.round(ms / code.length) : 0;
+      $('scanResult').innerHTML = 'Read <b class="mono">' + esc(r.code) + '</b> (' + code.length + ' characters, ' + (speed < 50 ? 'scanner speed' : 'typed by hand') + '). ' +
+        (r.kind ? 'Belongs to <b>' + esc(r.name) + '</b> (' + r.kind + ').' : 'No one has this code yet.');
+    });
+    loadScanner(s.scanner_port);
+  }
+  async function loadScanner(current) {
+    try {
+      var r = await api('GET', '/api/scanner');
+      var sel = $('scanner_port');
+      if (!sel) { return; }
+      sel.innerHTML = '<option value="auto">All COM ports (except the SMS modem)</option>' + (r.ports || []).map(function (p) {
+        return '<option value="' + esc(p.port) + '">' + esc(p.port + ' · ' + p.description + (p.bluetooth ? ' (Bluetooth)' : '')) + '</option>';
+      }).join('');
+      if (current && current !== 'auto' && !(r.ports || []).some(function (p) { return p.port === current; })) { sel.innerHTML += '<option value="' + esc(current) + '">' + esc(current) + ' (not connected)</option>'; }
+      sel.value = current || 'auto';
+      $('scanStatus').textContent = r.pyserial ? ('COM-port reader: ' + r.status + '. ' + (r.ports.length ? r.ports.length + ' COM port(s) found.' : 'No COM ports found.')) : 'COM-port scanners need the pyserial package (included in the installed version).';
+      $('scanRaw').innerHTML = r.raw.length ? '<table><thead><tr><th>Time</th><th>From</th><th>Code read</th></tr></thead><tbody>' + r.raw.map(function (x) { return '<tr><td>' + esc(x.at) + '</td><td>' + esc(x.source) + '</td><td class="mono">' + esc(x.code) + '</td></tr>'; }).join('') + '</tbody></table>' : '';
+    } catch (e) { $('scanStatus').textContent = e.message; }
+  }
+  async function saveKeys(keys, msgId) {
+    var data = {};
+    keys.forEach(function (k) { var v = val(k); data[k] = v === true ? '1' : (v === false ? '0' : v); });
+    await api('POST', '/api/settings', data);
+    $(msgId).textContent = 'Saved.';
+    setTimeout(function () { if ($(msgId)) { $(msgId).textContent = ''; } }, 2500);
+  }
+
+  async function viewLog() {
+    var d = await api('GET', '/api/log');
+    $('view').innerHTML = '<div class="card flush tablewrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody>' +
+      (d.log.map(function (l) { return '<tr><td class="nowrap">' + esc(l.at) + '</td><td>' + esc(l.actor) + '</td><td>' + esc(l.action.replace(/_/g, ' ')) + '</td><td>' + esc(l.detail) + '</td></tr>'; }).join('') ||
+      emptyRow(4, 'Nothing logged yet.')) + '</tbody></table></div>';
+  }
+
+  // ===== Message parents (teachers: their own sections) =====
+  var note = { kind: 'meeting', section: '' };
+  async function viewNotify() {
+    var d = await api('GET', '/api/announcements');
+    if (!d.allowed) { $('view').innerHTML = '<div class="card muted">Messages to parents are turned off. Ask the admin to turn them on in Settings.</div>'; return; }
+    var secs = meta.sections;
+    if (!note.section && secs.length === 1) { note.section = String(secs[0].id); }
+    var left = d.limit == null ? '' : Math.max(0, d.limit - d.used_today);
+    var KINDS = [['meeting', 'Meeting', 'A parents\' or class meeting'], ['reminder', 'Reminder', 'Payments, forms, projects, events'], ['other', 'Other', 'Write your own message']];
+    $('view').innerHTML = (d.mode === 'simulate' ? '<div class="note warn">Texts are in test mode, so nothing reaches parents yet. The admin turns on sending in Settings &gt; Text messages.</div>' : '') +
+      card('New message to parents',
+        '<div class="row"><label style="flex:1 1 260px">Send to the parents of <select id="nSec">' + (role === 'admin' ? '<option value="">The whole school</option>' : '<option value="">Choose a section</option>') + options(secs, note.section, secLabel) + '</select></label></div>' +
+        '<div class="choicecards">' + KINDS.map(function (k) { return '<label><input type="radio" name="nKind" value="' + k[0] + '"' + (note.kind === k[0] ? ' checked' : '') + '><span><b>' + k[1] + '</b><small>' + k[2] + '</small></span></label>'; }).join('') + '</div>' +
+        '<div id="nMeeting" class="stack">' +
+          '<div class="row">' + field('What', 'nWhat', 'Parents\' meeting', 'maxlength="60"') + field('Date', 'nDate', '', 'type="date"') + field('Time', 'nTime', '', 'type="time"') + '</div>' +
+          '<div class="row">' + field('Where', 'nPlace', '', 'maxlength="60" placeholder="Room 5, Grade 7 building"') + field('Note (optional)', 'nNote', '', 'maxlength="100" placeholder="Report cards will be given."') + '</div></div>' +
+        '<label id="nFree">Message <textarea id="nBody" maxlength="240" placeholder="Reminder: Science project is due on Friday."></textarea></label>' +
+        '<div class="card" style="box-shadow:none;background:#FAFBFD"><h3>Parents will receive</h3><p id="nPreview" class="mono" style="white-space:pre-wrap;margin-top:6px">…</p><p id="nCount" class="faint"></p></div>' +
+        '<div class="between"><span class="faint">' + (d.limit == null ? '' : 'You can send ' + left + ' more message' + (left === 1 ? '' : 's') + ' today (limit ' + d.limit + ').') + '</span>' +
+        '<button type="button" class="primary" data-act="sendNotify"' + (left === 0 ? ' disabled' : '') + '>Send to parents</button></div>') +
+      card('Sent', '<div class="stack s8">' +
+        (d.messages.map(function (m) {
+          var st = m.failed ? '<span class="pill failed">' + m.failed + ' failed</span>' : (m.done >= m.parents ? '<span class="pill sent">Sent</span>' : '<span class="pill queued">' + (m.parents - m.done) + ' waiting</span>');
+          return '<div style="border-bottom:1px solid var(--line-2);padding:8px 0"><div class="between"><span class="faint">' + esc(m.at.slice(5, 16)) + (role === 'admin' ? ' · ' + esc(m.sent_by || 'Admin') : '') + ' · ' + m.parents + ' parent' + (m.parents === 1 ? '' : 's') + '</span>' + st + '</div><div style="margin-top:4px">' + esc(m.body) + '</div></div>';
+        }).join('') || '<p class="empty">Nothing sent yet.</p>') + '</div>');
+    var t = 0;
+    function body() {
+      var k = (document.querySelector('input[name=nKind]:checked') || {}).value;
+      if (k !== 'meeting') { return val('nBody').trim(); }
+      var when = '';
+      if (val('nDate')) { when += ' on ' + new Date(val('nDate') + 'T00:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); }
+      if (val('nTime')) { when += ' at ' + niceTime(val('nTime')); }
+      return (val('nWhat').trim() || 'Meeting') + when + (val('nPlace').trim() ? ', ' + val('nPlace').trim() : '') + '.' + (val('nNote').trim() ? ' ' + val('nNote').trim() : '') + ' Please attend. Thank you.';
+    }
+    $('view')._body = body;
+    function sync() {
+      note.kind = (document.querySelector('input[name=nKind]:checked') || {}).value; note.section = val('nSec');
+      $('nMeeting').hidden = note.kind !== 'meeting'; $('nFree').hidden = note.kind === 'meeting';
+      if (note.kind === 'reminder' && !val('nBody')) { $('nBody').placeholder = 'Reminder: please send the signed permit for the field trip by Friday.'; }
+      clearTimeout(t);
+      t = setTimeout(async function () {
+        var b = body();
+        if (!b || (role !== 'admin' && !note.section)) { $('nPreview').textContent = role !== 'admin' && !note.section ? 'Choose a section first.' : 'Write your message.'; $('nCount').textContent = ''; return; }
+        try {
+          var p = await api('POST', '/api/announce', { section_id: note.section || null, body: b, preview: true });
+          $('nPreview').textContent = p.text;
+          $('nCount').textContent = p.chars + ' characters · ' + p.parents + ' parent number' + (p.parents === 1 ? '' : 's') + ' · ' + p.texts_each + ' text' + (p.texts_each > 1 ? 's' : '') + ' each = ' + (p.parents * p.texts_each) + ' texts in all' + (p.texts_each > 1 ? '. Shorten it to send one text each.' : '');
+        } catch (e) { $('nPreview').textContent = e.message; $('nCount').textContent = ''; }
+      }, 250);
+    }
+    $('view').querySelectorAll('input, select, textarea').forEach(function (el) { el.addEventListener('input', sync); el.addEventListener('change', sync); });
+    sync();
+  }
+  async function sendNotify() {
+    var b = $('view')._body();
+    if (role !== 'admin' && !val('nSec')) { throw new Error('Choose one of your sections first.'); }
+    if (!b) { throw new Error('Write your message first.'); }
+    var p = await api('POST', '/api/announce', { section_id: val('nSec') || null, body: b, preview: true });
+    if (!p.parents) { throw new Error('No parent mobile numbers are saved for that group.'); }
+    openForm('Send to ' + p.parents + ' parent' + (p.parents === 1 ? '' : 's') + '?', '<p class="mono" style="white-space:pre-wrap">' + esc(p.text) + '</p><p class="muted">This sends ' + (p.parents * p.texts_each) + ' text' + (p.parents * p.texts_each === 1 ? '' : 's') + ' and cannot be undone.</p>', 'Send now', async function () {
+      var r = await api('POST', '/api/announce', { section_id: val('nSec') || null, body: b });
+      closeForm(); await viewNotify();
+      openForm('Sent', '<p>Your message is on its way to ' + r.queued + ' parent' + (r.queued === 1 ? '' : 's') + '.</p>');
+    });
+  }
+
+  // ===== Student history =====
+  async function showHistory(id) {
+    var d = await api('GET', '/api/history?student=' + id);
+    var t = d.totals, st = d.student;
+    var label = { present: 'Present', late: 'Late', absent: 'Absent', excused: 'Excused' };
+    openForm(st.name, '<p class="muted">' + esc(st.section) + ' · ' + esc(st.student_no) + (st.parent_phone ? ' · Parent: ' + esc(st.parent_name) + ' <a href="tel:' + esc(st.parent_phone) + '">' + esc(st.parent_phone) + '</a>' : '') + '</p>' +
+      '<div class="tiles">' + tile(t.present + t.late, 'Present', 'ok') + tile(t.late, 'Late', 'warn') + tile(t.absent, 'Absent', 'bad') + tile(t.excused, 'Excused') + '</div>' +
+      '<p class="faint">The last ' + d.days.length + ' school days, newest first.</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Note</th></tr></thead><tbody>' +
+      (d.days.map(function (x) {
+        return '<tr><td class="nowrap">' + esc(niceDate(x.date)) + '</td><td><span class="pill ' + x.status + '">' + label[x.status] + '</span></td><td class="nowrap">' + esc(niceTime(x.time_in)) + '</td><td class="nowrap">' + esc(niceTime(x.time_out)) + '</td><td>' + esc(x.note) + '</td></tr>';
+      }).join('') || emptyRow(5, 'No school days recorded yet.')) + '</tbody></table></div>', null, null, true);
+  }
+
+  // ===== Accounts and remote access =====
+  function showTemp(username, pw) {
+    openForm('Give these to the person', '<p>Username: <b class="mono">' + esc(username) + '</b></p><p>Password: <b class="mono" style="font-size:18px">' + esc(pw) + '</b></p>' +
+      '<div class="note warn">Write it down now: it is shown only once. Teachers and admins choose their own password at the first sign-in. Guards mainly use their gate PIN.</div>');
+    render();
+  }
+  async function viewAccounts() {
+    await loadMeta();
+    var d = await api('GET', '/api/users'), s = await api('GET', '/api/settings');
+    var secName = {}; meta.sections.forEach(function (x) { secName[x.id] = secLabel(x); });
+    var url = s.settings.public_url;
+    var ROLE = { admin: 'Admin', teacher: 'Teacher', guard: 'Guard', station: 'Library or canteen staff' };
+    $('view').innerHTML = '<div class="note">Everyone has their own account. <b>Teachers</b> see only the sections you tick, from school or anywhere. <b>Guards</b> use their personal gate PIN at the gate. <b>Library or canteen staff</b> sign in on the station screen. <b>Admins</b> manage everything.</div>' +
+      card('Accounts', '<div class="tablewrap"><table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Sections</th><th>Last sign-in</th><th></th></tr></thead><tbody>' +
+        (d.users.map(function (u) {
+          return '<tr><td><b>' + esc(u.name) + '</b>' + (u.active ? '' : ' <span class="pill inactive">Off</span>') + (u.must_change && u.active ? ' <span class="pill waiting">Not signed in yet</span>' : '') + (u.email ? '<br><span class="faint">' + esc(u.email) + '</span>' : '') + '</td>' +
+            '<td class="mono">' + esc(u.username) + '</td><td>' + esc(ROLE[u.role] || u.role) + (u.has_gate_pin ? '<br><span class="faint">Gate PIN set</span>' : '') + (u.telegram ? '<br><span class="faint">Telegram connected</span>' : '') + (u.sms_on ? '<br><span class="faint">Texts on</span>' : '') + '</td>' +
+            '<td>' + (u.role === 'admin' ? '<span class="faint">All</span>' : u.role === 'teacher' ? teacherSecs(u, secName) : '<span class="faint">None</span>') + '</td>' +
+            '<td class="nowrap">' + esc(u.last_login || '') + '</td>' +
+            '<td class="nowrap"><button class="small" data-act="editUser" data-id="' + u.id + '">Edit</button> <button class="small" data-act="resetUser" data-id="' + u.id + '">Reset password</button>' +
+              (u.active ? '' : ' <button class="small danger" data-act="deleteUser" data-id="' + u.id + '">Delete</button>') + '</td></tr>';
+        }).join('') || emptyRow(6, 'No accounts yet.')) + '</tbody></table></div>',
+        '<button class="primary small" data-act="addUser">Add account</button>') +
+      card('Inside the school: school WiFi address', '<p class="muted">On the school WiFi, the principal and teachers open Bantay Tap straight from this computer. It is instant, has every feature, and works even when the internet is down.</p>' +
+        ((d.lan || []).length ? (d.lan || []).map(function (u) { return '<div class="between"><b class="mono">' + esc(u) + '/app</b><button type="button" class="small" data-act="copyLink" data-link="' + esc(u) + '/app">Copy link</button></div>'; }).join('') +
+          '<p class="faint" style="font-size:13px">If it does not open on another device: check that this computer\'s WiFi is set to <b>Private</b>, and ask whoever manages the WiFi to reserve this address for this computer (DHCP reservation) so it never changes.</p>'
+          : '<p class="note warn">This computer is not connected to a network right now.</p>')) +
+      card('Live access from outside (optional)', (status.remote ? '<div class="note">You are using Bantay Tap from the internet right now, so remote access is working.</div>' : '') +
+        '<p class="muted">Most schools do not need this: use the school WiFi address inside the school and the online copy outside. With Cloudflare Tunnel, teachers could also use the full, live Bantay Tap from anywhere, but only while this computer is on and online. See "Remote access" in the README.</p>' +
+        '<div class="row">' + field('Web address teachers use', 'public_url', url, 'placeholder="https://yourschool.yourdomain.com"', 'after Cloudflare is set up') + '<button type="button" data-act="saveUrl">Save</button></div><span class="okmsg" id="mUrl"></span>' +
+        (url ? '<div class="between"><span>Teachers open <b class="mono">' + esc(url) + '/app</b>, sign in, then use "Add to Home screen" to install it like an app.</span><button type="button" class="small" data-act="copyLink" data-link="' + esc(url) + '/app">Copy link</button></div>' : '') +
+        '') +
+      card('Online copy on Google (always on)', '<p class="muted">A read-only copy of attendance, early warning and SF2 that teachers and the principal can open from anywhere, even when this computer is off. This computer sends it to your school\'s Google account every 5 minutes when it has internet. Without internet, nothing is lost: it sends again when the internet is back. Free; the data stays in your Google Drive.</p>' +
+        (d.cloud.url ? '' : '<ol class="steps">' +
+          '<li>Select <b>Copy the Google script</b> below.</li>' +
+          '<li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> and sign in with the school\'s Google account. A new project opens. Delete the few lines in it, paste the script (Ctrl+V), and select the <b>Save</b> icon.</li>' +
+          '<li>Select <b>Deploy &gt; New deployment</b>. Select the gear icon and choose <b>Web app</b>. Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>. Select <b>Deploy</b>, then <b>Authorize access</b> and allow it (choose your account; if Google says the app is unverified, select <b>Advanced &gt; Go to … (unsafe)</b>; it is your own script).</li>' +
+          '<li>Copy the <b>Web app</b> link (it ends with <b>/exec</b>), paste it below, and select <b>Save</b>, then <b>Send now</b>.</li></ol>') +
+        '<div class="row"><button type="button" data-act="copyScript">Copy the Google script</button><span class="okmsg" id="mScript"></span></div>' +
+        '<div class="row">' + field('Google web app link', 'cloud_url', d.cloud.url, 'placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" spellcheck="false"') + '</div>' +
+        '<div class="row"><button type="button" class="primary" data-act="saveCloud">Save</button><button type="button" data-act="syncCloud">Send now</button><span class="okmsg" id="mCloud"></span></div>' +
+        (d.cloud.last_ok ? '<p>Last sent: <b>' + esc(d.cloud.last_ok) + '</b></p>' : '') +
+        (d.cloud.error ? '<div class="note bad">Last problem: ' + esc(d.cloud.error) + '</div>' : '') +
+        (d.cloud.url ? '<div class="between"><span>Teachers open this link on their phone, sign in with their usual username and password, and bookmark it.</span><button type="button" class="small" data-act="copyLink" data-link="' + esc(d.cloud.url) + '">Copy link</button></div>' +
+          '<p class="faint" style="font-size:13px">After a Bantay Tap update, copy the script again, paste it over the old one, and select Deploy &gt; Manage deployments &gt; edit (pencil) &gt; Version: New version &gt; Deploy. The link stays the same.</p>' : ''));
+    $('view')._users = d.users;
+  }
+  function teacherSecs(u, secName) {
+    var adv = u.advisory_ids || u.section_ids, a = [], s = [];
+    u.section_ids.forEach(function (i) { (adv.indexOf(i) >= 0 ? a : s).push(secName[i] || '?'); });
+    return (a.length ? '<b>Adviser:</b> ' + esc(a.join(', ')) : '') + (a.length && s.length ? '<br>' : '') +
+      (s.length ? '<b>' + esc(u.subject || 'Subject') + ':</b> ' + esc(s.join(', ')) : '');
+  }
+  function secRoles(want) {
+    return [].slice.call(document.querySelectorAll('select[name="uSecRole"]')).filter(function (s) { return want ? s.value === want : s.value !== ''; })
+      .map(function (s) { return s.getAttribute('data-sec'); });
+  }
+  function userForm(u) {
+    u = u || { role: 'teacher', active: 1, section_ids: [], advisory_ids: [], subject: '' };
+    var adv = u.advisory_ids || u.section_ids;
+    var boxes = meta.sections.map(function (x) {
+      var cur = u.section_ids.indexOf(x.id) < 0 ? '' : (adv.indexOf(x.id) >= 0 ? 'adviser' : 'subject');
+      return '<label class="secrole"><span>' + esc(secLabel(x)) + (x.adviser_name ? ' <span class="faint">· ' + esc(x.adviser_name) + '</span>' : '') + '</span>' +
+        '<select name="uSecRole" data-sec="' + x.id + '">' + plain([['', 'Not their section'], ['adviser', 'Adviser'], ['subject', 'Subject teacher']], cur) + '</select></label>';
+    }).join('') || '<p class="faint">No sections yet.</p>';
+    openForm(u.id ? 'Edit account' : 'Add account',
+      '<div class="row">' + field('Full name', 'uName', u.name, 'required placeholder="Maria L. Cruz"') + field('Username', 'uUser', u.username, 'required autocapitalize="none" placeholder="mcruz"', 'what they type to sign in') + '</div>' +
+      field('Email (optional)', 'uEmail', u.email, 'type="email"') +
+      '<div id="uSmsBox" class="stack s8">' + field('Mobile number (optional)', 'uPhone', u.phone ? '0' + String(u.phone).slice(3) : '', 'inputmode="tel" placeholder="09171234567"', 'only needed for texts') +
+      check('Also send this account\'s notifications by text (uses SMS load). Telegram and the portal always get them.', 'uSmsOn', !!u.sms_on) + '</div>' +
+      '<label>Role <select id="uRole">' + plain([['teacher', 'Teacher: sees only the sections set below'], ['guard', 'Guard: early exit, manual entry and emergency at the gate'],
+        ['station', 'Library or canteen staff: the station screen only'], ['admin', 'Admin: everything, including settings']], u.role) + '</select></label>' +
+      '<div id="uSecs" class="stack s8"><h3>This teacher\'s sections</h3><p class="hint">Adviser: each section gets its own message, marked ADVISORY. Subject teacher: these sections come together in one message, marked with the subject. Both see the same attendance.</p>' +
+      field('Subject taught (optional)', 'uSubject', u.subject, 'maxlength="40" placeholder="English"', 'shown on the subject class messages') +
+      '<div class="stack s4">' + boxes + '</div></div>' +
+      '<div id="uPin" class="stack s8">' + field(u.has_gate_pin ? 'New gate PIN (leave blank to keep the current one)' : 'Gate PIN', 'uGate', '', 'type="password" inputmode="numeric" maxlength="8" autocomplete="off"', '4 to 8 digits, used at the gate; each person has a different one') +
+      (u.has_gate_pin ? check('Remove the gate PIN', 'uGateClear', false) : '') + '</div>' +
+      check('Account is active (untick to block sign-in)', 'uActive', u.active) +
+      (u.id ? '' : '<p class="hint">A password is made when you save. You give it to the person; teachers and admins choose their own at the first sign-in.</p>'),
+      'Save', async function () {
+        var r = await api('POST', '/api/user', { id: u.id, name: val('uName'), username: val('uUser').trim(), email: val('uEmail'), phone: val('uPhone'), sms_on: val('uSmsOn'), role: val('uRole'),
+          active: val('uActive'), section_ids: secRoles('').map(Number), advisory_ids: secRoles('adviser').map(Number), subject: val('uSubject'),
+          gate_pin: val('uGate'), clear_gate_pin: $('uGateClear') ? val('uGateClear') : false });
+        closeForm();
+        if (r.temp_password) { showTemp(val('uUser') || '', r.temp_password); } else { render(); }
+      }, true);
+    var sync = function () { $('uSecs').hidden = val('uRole') !== 'teacher'; $('uPin').hidden = ['guard', 'admin'].indexOf(val('uRole')) < 0; $('uSmsBox').hidden = ['teacher', 'admin'].indexOf(val('uRole')) < 0; };
+    $('uRole').addEventListener('change', sync); sync();
+    var uu = $('uUser');
+    var nm = $('uName');
+    if (!u.id) { nm.addEventListener('input', function () { if (!uu.dataset.touched) { var p = nm.value.trim().toLowerCase().split(/\s+/); uu.value = p.length > 1 ? (p[0][0] + p[p.length - 1]).replace(/[^a-z0-9.]/g, '') : (p[0] || '').replace(/[^a-z0-9.]/g, ''); } }); uu.addEventListener('input', function () { uu.dataset.touched = '1'; }); }
+  }
+
+  // ===== Notifications (portal and Telegram) =====
+  function setBell() {
+    var b = $('bellBtn'); if (!b) { return; }
+    b.hidden = !me.account;
+    b.innerHTML = icon('bell') + (me.unread ? '<span class="badge">' + (me.unread > 99 ? '99+' : me.unread) + '</span>' : '');
+    b.title = me.unread ? me.unread + ' new notifications' : 'Notifications';
+  }
+  async function refreshMe() {
+    if (!role) { return; }
+    try {
+      var before = me.unread || 0, m = await api('GET', '/api/me');
+      me.unread = m.unread || 0; me.telegram = m.telegram;
+      setBell();
+      if (me.unread > before) {
+        toast('New notification' + (me.unread - before > 1 ? 's' : '') + ' for you.', 'alerts');
+        if (tab !== 'alerts') { $('nav').innerHTML = navHtml(); }
+      }
+    } catch (e) { /* offline: try again later */ }
+  }
+  function toast(text, goTab) {
+    var t = $('toast');
+    if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; document.body.appendChild(t); }
+    t.innerHTML = icon('bell') + '<span>' + esc(text) + '</span>' + (goTab ? '<button type="button" class="small" data-tab-go="' + goTab + '">Open</button>' : '');
+    t.hidden = false; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 8000);
+  }
+  $('bellBtn').addEventListener('click', function () { tab = 'alerts'; render(); });
+  function when(stamp) {
+    var d = new Date(stamp.replace(' ', 'T')), now = new Date();
+    var same = d.toDateString() === now.toDateString();
+    return (same ? 'Today ' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ') +
+      d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
+  async function viewAlerts() {
+    var d = await api('GET', '/api/notifications');
+    var m = await api('GET', '/api/me'); me.telegram = m.telegram;
+    var t = me.telegram || {}, tg;
+    if (!me.account) { tg = '<p class="muted">Sign in with your own account to get notifications.</p>'; }
+    else if (!t.school) { tg = '<p class="muted">Telegram is not set up for this school yet.' + (role === 'admin' ? ' Set it up in <b>Settings &gt; Telegram for teachers</b>.' : ' Ask the admin to set it up.') + ' You still get every notification here.</p>'; }
+    else if (t.connected) {
+      tg = '<div class="between"><span><span class="pill sent">Connected</span> ' + esc(t.name || 'Your Telegram') + ' · @' + esc(t.bot) + '</span><span class="row" style="margin:0">' +
+        '<button type="button" class="small" data-act="tgUnlink">Disconnect</button></span></div>' +
+        '<p class="faint" style="font-size:13px">In Telegram, send <b>/today</b> to the bot for the attendance right now. Disconnect only when you change phones, then connect again.</p>';
+    } else {
+      tg = '<p>Get these notifications on your phone in <b>Telegram</b>, free.</p><ol class="steps"><li>Install Telegram on your phone and sign in.</li>' +
+        '<li>Select <b>Connect Telegram</b>. On a phone, Telegram opens; on a computer, scan the QR code with your phone.</li><li>In Telegram, tap <b>Start</b>. The bot answers "Connected".</li></ol>' +
+        '<div class="row"><button type="button" class="primary" data-act="tgLink">Connect Telegram</button></div><div id="tgBox"></div>';
+    }
+    var list = d.items.length ? d.items.map(function (n) {
+      return '<div class="notice' + (n.read_at ? '' : ' unread') + '"><div class="between"><b>' + esc(n.title) + '</b><span class="faint nowrap">' + esc(when(n.created_at)) + '</span></div>' +
+        '<div class="nbody">' + esc(n.body) + '</div></div>';
+    }).join('') : '<p class="muted">No notifications yet. After the absent cutoff you get the count of your sections here, and after dismissal the learners who did not tap out.</p>';
+    $('view').innerHTML = card('Telegram', tg) + card('Notifications', '<div class="stack">' + list + '</div>');
+    if (d.unread) {
+      try { await api('POST', '/api/notifications/read', {}); } catch (e) {}
+      me.unread = 0; setBell(); $('nav').innerHTML = navHtml();
+    }
+  }
+  async function linkTelegram() {
+    var r = await api('POST', '/api/me/telegram', { action: 'link' });
+    $('tgBox').innerHTML = '<div class="pairbox">' + (r.qr ? '<div class="qr">' + r.qr + '</div>' : '') +
+      '<div><p><a class="tglink" href="' + esc(r.url) + '" target="_blank" rel="noopener">Open @' + esc(r.bot) + ' in Telegram</a></p>' +
+      '<p class="muted">Then tap <b>Start</b>. This link works for ' + r.minutes + ' minutes, once.</p><p id="tgWait" class="muted">Waiting for Telegram...</p></div></div>';
+    var tries = 0;
+    (async function wait() {
+      if (tab !== 'alerts' || !$('tgWait') || ++tries > r.minutes * 12) { return; }
+      try { var m = await api('GET', '/api/me'); if (m.telegram && m.telegram.connected) { me.telegram = m.telegram; render(); return; } } catch (e) {}
+      setTimeout(wait, 5000);
+    })();
+  }
+
+  // ===== shell =====
+  var VIEWS = { alerts: viewAlerts, notify: viewNotify, accounts: viewAccounts, today: viewToday, warning: viewWarning, reports: viewReports, students: viewStudents, guardians: viewGuardians, staff: viewStaff,
+    stations: viewStations, sections: viewSections, yearend: viewYearEnd, messages: viewMessages, settings: viewSettings, log: viewLog };
+  function navHtml() {
+    return NAV.filter(function (n) {
+      var head = typeof n[1] !== 'string' && n.length <= 3;
+      var admin = head ? n[1] : n[3], feat = head ? n[2] : n[4];
+      return (!admin || role === 'admin') && on(feat);
+    }).map(function (n) {
+      if (typeof n[1] !== 'string') { return '<div class="group">' + esc(n[0]) + '</div>'; }
+      var badge = n[0] === 'alerts' && me.unread ? '<span class="badge">' + (me.unread > 99 ? '99+' : me.unread) + '</span>' : '';
+      return '<button type="button" data-tab="' + n[0] + '"' + (n[0] === tab ? ' aria-current="page"' : '') + '>' + icon(n[2]) + esc(n[1]) + badge + '</button>';
+    }).join('');
+  }
+  async function render() {
+    $('nav').innerHTML = navHtml();
+    var item = NAV.filter(function (n) { return n[0] === tab; })[0];
+    $('title').textContent = item ? item[1] : '';
+    $('view').onclick = viewClick;
+    try { await VIEWS[tab](); }
+    catch (e) {
+      if (e.status === 401) { showLogin(); return; }
+      $('view').innerHTML = '<div class="card err">' + esc(e.message) + '</div>';
+    }
+  }
+  $('nav').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-tab]');
+    if (b) { tab = b.getAttribute('data-tab'); $('side').classList.remove('open'); try { sessionStorage.setItem('bt_tab', tab); } catch (x) {} render(); window.scrollTo(0, 0); }
+  });
+  document.addEventListener('click', function (e) { var g = e.target.closest('[data-tab-go]'); if (g) { tab = g.getAttribute('data-tab-go'); render(); } });
+  $('menuBtn').innerHTML = icon('menu');
+  $('menuBtn').addEventListener('click', function () { $('side').classList.toggle('open'); });
+
+  async function viewClick(e) {
+    var b = e.target.closest('[data-act]');
+    if (!b) { return; }
+    var act = b.getAttribute('data-act'), id = Number(b.getAttribute('data-id'));
+    function find(list) { return list.filter(function (x) { return x.id === id; })[0]; }
+    try {
+      if (act === 'refresh') { render(); }
+      else if (act === 'tgLink') { await linkTelegram(); }
+      else if (act === 'tgUnlink') { if (confirm('Disconnect your Telegram? You still get notifications here.')) { await api('POST', '/api/me/telegram', { action: 'unlink' }); render(); } }
+      else if (act === 'saveTelegram') {
+        var tgd = { notify_morning: val('notify_morning') ? '1' : '0', notify_absent_names: val('notify_absent_names') ? '1' : '0', notify_dismissal: val('notify_dismissal') ? '1' : '0', notify_warning: val('notify_warning') ? '1' : '0', notify_lunch: val('notify_lunch') ? '1' : '0', noout_after: val('noout_after') };
+        if (val('tg_token').indexOf('\u2022') < 0) { tgd.tg_token = val('tg_token').trim(); }
+        await api('POST', '/api/settings', tgd);
+        var ck = tgd.tg_token === '' ? null : await api('POST', '/api/telegram/check', {}).catch(function (x) { return { error: x.message }; });
+        await render();
+        var mt = $('mTg'); if (mt) { mt.className = ck && ck.error ? 'err' : 'okmsg'; mt.textContent = ck && ck.error ? ck.error : 'Saved.' + (ck && ck.bot ? ' Bot: @' + ck.bot : ''); }
+      }
+      else if (act === 'testNotify') {
+        var tr = await api('POST', '/api/notify/test', {});
+        $('mTg').className = 'okmsg'; $('mTg').textContent = 'Sent to your notifications' + (tr.telegram ? ' and your Telegram' : '') + '.';
+        refreshMe();
+      }
+      else if (act === 'history') { await showHistory(id); }
+      else if (act === 'saveCloud') {
+        await api('POST', '/api/settings', { cloud_url: val('cloud_url').trim().split('?')[0] });
+        await render(); var ms = $('mCloud'); if (ms) { ms.className = 'okmsg'; ms.textContent = 'Saved. Select Send now to send the first copy.'; }
+      }
+      else if (act === 'copyScript') {
+        var gs = await api('POST', '/api/cloud/script', {});
+        try { await navigator.clipboard.writeText(gs.script); $('mScript').textContent = 'Copied. Now paste it in script.google.com.'; }
+        catch (x) {
+          openForm('Google script', '<p class="muted">Select all of it (click inside, then Ctrl+A), copy (Ctrl+C), and paste it in script.google.com. It contains your school\'s upload key, so do not share it.</p><textarea id="gsText" readonly rows="12" class="mono" style="width:100%"></textarea>', '', null, true);
+          $('gsText').value = gs.script; $('gsText').focus(); $('gsText').select();
+        }
+      }
+      else if (act === 'syncCloud') {
+        $('mCloud').className = 'muted'; $('mCloud').textContent = 'Sending...';
+        try { var sc = await api('POST', '/api/cloud/sync', { force: true }); await render(); var mc = $('mCloud'); if (mc) { mc.className = 'okmsg'; mc.textContent = 'Sent ' + sc.sent + ' part(s). The online copy is up to date.'; } }
+        catch (err) { await render(); var me2 = $('mCloud'); if (me2) { me2.className = 'err'; me2.textContent = err.message; } }
+      }
+      else if (act === 'saveUrl') { await api('POST', '/api/settings', { public_url: val('public_url') }); render(); }
+      else if (act === 'addUser') { userForm(); }
+      else if (act === 'editUser') { userForm(find($('view')._users)); }
+      else if (act === 'deleteUser') {
+        var du = find($('view')._users);
+        openForm('Delete ' + du.name + ' permanently?', '<p>The account <b>' + esc(du.username) + '</b> is removed for good, with its notifications. It cannot be undone. The Activity log keeps the name on what this person did.</p><p class="hint">To only block sign-in, keep the account turned off instead.</p>', 'Delete permanently', async function () {
+          await api('POST', '/api/user/delete', { id: du.id }); closeForm(); render();
+        });
+      }
+      else if (act === 'resetUser') {
+        var u = find($('view')._users);
+        openForm('Reset password for ' + u.name + '?', '<p>A new temporary password is made, and ' + esc(u.name) + ' is signed out everywhere. They must choose their own password at the next sign-in.</p>', 'Reset password', async function () {
+          var rr = await api('POST', '/api/user/reset', { id: u.id });
+          showTemp(u.username, rr.temp_password);
+        });
+      }
+      else if (act === 'copyLink') { try { await navigator.clipboard.writeText(b.getAttribute('data-link')); b.textContent = 'Copied'; } catch (x) {} }
+      else if (act === 'excuse') {
+        openForm('Mark as excused', field('Reason (optional)', 'fNote', '', 'maxlength="200" placeholder="Sick, with a letter from the parent"'), 'Save', async function () {
+          await api('POST', '/api/excuse', { student_id: id, date: day.date, note: val('fNote') }); closeForm(); render();
+        });
+      }
+      else if (act === 'pmok') {
+        var rsn = b.getAttribute('data-reason');
+        openForm(rsn === 'early' ? 'Approve this early exit?' : 'Forgot to tap out?',
+          '<p>' + (rsn === 'early' ? 'The guard recorded an early exit. Approve it if it was allowed (for example sick, or fetched by a parent).' : 'Confirm only if this learner was in class all afternoon and simply forgot to tap out.') +
+          ' The SF2 will then not shade the lower half (missed afternoon) for this day. No text is sent.</p>',
+          rsn === 'early' ? 'Approve' : 'Yes, forgot to tap out', async function () {
+            var rr = await api('POST', '/api/afternoon', { student_id: id, date: day.date, reason: rsn });
+            closeForm(); if (!rr.ok) { toast(rr.message); } render();
+          });
+      }
+      else if (act === 'pmundo') { await api('POST', '/api/afternoon', { student_id: id, date: day.date, undo: true }); render(); }
+      else if (act === 'unexcuse') { await api('POST', '/api/excuse', { student_id: id, date: day.date, remove: true }); render(); }
+      else if (act === 'markin') {
+        openForm('Mark present', '<p>This records a manual login for now and texts the parent if arrival texts are on. Use it for a student who is in class but has no ID.</p>', 'Mark present', async function () {
+          var r = await api('POST', '/api/manual', { student_id: id, action: 'in' });
+          if (!r.ok) { throw new Error(r.message); }
+          closeForm(); render();
+        });
+      }
+      else if (act === 'sf2') { if (!val('rSec')) { throw new Error('Add a section first.'); } download('/api/sf2.xlsx?section=' + val('rSec') + '&month=' + val('rMonth')); }
+      else if (act === 'monthly') { if (!val('mSec')) { throw new Error('Add a section first.'); } download('/api/monthly.csv?section=' + val('mSec') + '&month=' + val('mMonth')); }
+      else if (act === 'staffcsv') { download('/api/staff.csv?month=' + val('sMonth')); }
+      else if (act === 'stationcsv') { download('/api/station.csv?station=' + val('stSel') + '&month=' + val('stMonth')); }
+      else if (act === 'addStudent') { studentForm(); }
+      else if (act === 'editStudent') { studentForm(find($('view')._students)); }
+      else if (act === 'blockStudent') { await api('POST', '/api/student/block', { id: id, blocked: b.getAttribute('data-on') === '1' }); render(); }
+      else if (act === 'deleteStudent') {
+        var ds = find($('view')._students);
+        var dsName = ds.last_name + ', ' + ds.first_name + (ds.middle_name ? ' ' + ds.middle_name : '');
+        openForm('Delete ' + dsName + '?', '<p>The profile of <b>' + esc(dsName) + '</b> (' + esc(ds.student_no) + ', ' + esc(ds.grade + ' ' + ds.section_name) + ') is removed for good, with all of their attendance, excuses and pickups. They no longer show in Today, the SF2 or any report, past months included. This cannot be undone here; a backup copy is made first.</p>' +
+          '<p class="hint">For a learner who left the school, use Edit and set the status to Dropped out or Transferred out instead. That keeps them on the SF2 with the right remark.</p>', 'Delete permanently', async function () {
+          await api('POST', '/api/student/delete', { id: ds.id }); closeForm(); render();
+        });
+      }
+      else if (act === 'importStudents') { importForm('students'); }
+      else if (act === 'printStudents') { printCards('student', checkedIds('selS')); }
+      else if (act === 'codesStudents') { codesForm('student', 'selS', 'learner'); }
+      else if (act === 'codesStaff') { codesForm('staff', 'selT', 'staff member'); }
+      else if (act === 'codesGuardians') { codesForm('guardian', 'selG', 'guardian'); }
+      else if (act === 'addGuardian') { guardianForm(); }
+      else if (act === 'editGuardian') { guardianForm(find($('view')._guardians)); }
+      else if (act === 'printGuardians') { printCards('guardian', checkedIds('selG')); }
+      else if (act === 'addStaff') { staffForm(); }
+      else if (act === 'editStaff') { staffForm(find($('view')._staff)); }
+      else if (act === 'importStaff') { importForm('staff'); }
+      else if (act === 'printStaff') { printCards('staff', checkedIds('selT')); }
+      else if (act === 'openStation') { window.open('/station', '_blank'); }
+      else if (act === 'addSection') { if (!meta.profiles.length) { throw new Error('Add a schedule first.'); } sectionForm(); }
+      else if (act === 'editSection') { sectionForm(find(meta.sections)); }
+      else if (act === 'addProfile') { profileForm(); }
+      else if (act === 'editProfile') { profileForm(find(meta.profiles)); }
+      else if (act === 'override') { overrideForm(find(meta.profiles)); }
+      else if (act === 'addHoliday') { await api('POST', '/api/holiday', { date: val('hDate'), note: val('hNote') }); render(); }
+      else if (act === 'delHoliday') { await api('POST', '/api/holiday', { date: b.getAttribute('data-date'), remove: true }); render(); }
+      else if (act === 'doYearEnd') { await doYearEnd(); }
+      else if (act === 'announce') {
+        var r = await api('POST', '/api/announce', { section_id: val('aSection') || null, body: val('aBody') });
+        await viewMessages(); $('aMsg').textContent = 'Queued for ' + r.queued + ' parents.';
+      }
+      else if (act === 'retry') { await api('POST', '/api/sms/retry', {}); render(); }
+      else if (act === 'saveSchool') { await saveKeys(['school_name', 'school_id', 'school_year', 'school_address', 'school_head', 'emergency_contact'], 'mSchool'); $('school').textContent = val('school_name'); }
+      else if (act === 'saveSms') {
+        var data = { sms_mode: (document.querySelector('input[name=sms_mode]:checked') || {}).value, sms_fallback: val('sms_fallback') ? 'modem' : '' };
+        ['sms_sender', 'semaphore_apikey', 'http_url', 'http_method', 'http_format', 'http_body', 'http_headers', 'http_apikey', 'modem_port', 'modem_baud',
+         'sms_gap_min', 'sms_gap_max', 'sms_daily_limit', 'sms_pause_after', 'sms_phone_fallback', 'sms_phone_fallback_after', 'sms_quiet_start', 'sms_quiet_end'].forEach(function (k) { data[k] = val(k); });
+        data.sms_netmatch = val('sms_netmatch') ? '1' : '0';
+        data.sms_sticky = val('sms_sticky') ? '1' : '0';
+        TOGGLES.forEach(function (t) { data[t[0]] = val(t[0]) ? '1' : '0'; });
+        await api('POST', '/api/settings', data); $('mSms').textContent = 'Saved.';
+      }
+      else if (act === 'pairPhone') { await pairPhone(); }
+      else if (act === 'resumeSim') { await api('POST', '/api/phones/device', { id: Number(b.getAttribute('data-id')), slot: Number(b.getAttribute('data-slot')), action: 'resume' }); loadPhones(); }
+      else if (act === 'removePhone') {
+        if (!confirm('Remove ' + b.getAttribute('data-name') + '? It stops sending texts until it is paired again.')) { return; }
+        await api('POST', '/api/phones/device', { id: Number(b.getAttribute('data-id')), action: 'remove' }); loadPhones();
+      }
+      else if (act === 'spreadAgain') {
+        if (!confirm('Split the parents evenly again over the SIMs there are now? Many parents will then get texts from a different number, so tell them first.')) { return; }
+        await api('POST', '/api/phones/device', { action: 'spread' }); loadPhones();
+      }
+      else if (act === 'removeGate') {
+        if (!confirm('Remove ' + b.getAttribute('data-name') + ' as a gate? It must be signed in again to scan.')) { return; }
+        await api('POST', '/api/phones/device', { id: Number(b.getAttribute('data-id')), action: 'remove_gate' }); loadGates();
+      }
+      else if (act === 'testSms') {
+        $('mTest').className = 'muted'; $('mTest').textContent = 'Sending...';
+        try { var t = await api('POST', '/api/sms/test', { phone: val('testPhone') }); $('mTest').className = 'okmsg'; $('mTest').textContent = t.message; }
+        catch (err) { $('mTest').className = 'err'; $('mTest').textContent = err.message; }
+      }
+      else if (act === 'saveScanner') { await saveKeys(['scanner_serial', 'scanner_port', 'scanner_baud'], 'mScanner'); setTimeout(function () { loadScanner(val('scanner_port')); }, 5500); }
+      else if (act === 'refreshScanner') { loadScanner(val('scanner_port')); }
+      else if (act === 'saveFeatures') {
+        await saveKeys(['feature_pickup', 'feature_staff', 'feature_library', 'feature_canteen'], 'mFeat');
+        status = await api('GET', '/api/status'); $('nav').innerHTML = navHtml();
+      }
+      else if (act === 'saveTeacherMsg') { await saveKeys(['teacher_messages', 'teacher_msg_limit'], 'mTMsg'); }
+      else if (act === 'sendNotify') { await sendNotify(); }
+      else if (act === 'saveWarn') { await saveKeys(['warn_streak', 'warn_rate', 'warn_late', 'staff_late_after'], 'mWarn'); }
+      else if (act === 'saveTpl') { await saveKeys(TPL.map(function (t) { return t[0]; }), 'mTpl'); }
+      else if (act === 'addContact') {
+        try { await api('POST', '/api/contact', { name: val('cName'), phone: val('cPhone') }); render(); }
+        catch (err) { $('mContact').textContent = err.message; }
+      }
+      else if (act === 'delContact') { await api('POST', '/api/contact', { id: id, delete: true }); render(); }
+      else if (act === 'backup') { var bk = await api('POST', '/api/backup', {}); $('mBackup').textContent = 'Saved: ' + bk.file; }
+      else if (act === 'stopApp') {
+        openForm('Stop Bantay Tap?', '<p>The gate stops accepting scans and no texts are sent until Bantay Tap is started again from its desktop icon.</p>', 'Stop it', async function () {
+          await api('POST', '/api/local/stop', {});
+          closeForm(); document.body.innerHTML = '<div class="login-box" style="min-height:100vh"><div class="card stack"><h2>Bantay Tap has stopped.</h2><p class="muted">Start it again from the desktop icon.</p></div></div>';
+        });
+      }
+    } catch (err) {
+      if (err.status === 401) { showLogin(); return; }
+      openForm('That did not work', '<p>' + esc(err.message) + '</p>');
+    }
+  }
+
+  function showLogin() {
+    $('shell').hidden = true; $('login').hidden = false;
+    $('loginPass').value = '';
+    $('loginUser').focus();
+  }
+  var me = {};
+  function passwordForm(forced) {
+    openForm(forced ? 'Choose your own password' : 'Change your password',
+      (forced ? '<p>You signed in with a temporary password. Choose your own before continuing. Use at least 8 characters.</p>' : '') +
+      field('Current password', 'pwCur', '', 'type="password" autocomplete="current-password" required') +
+      field('New password', 'pwNew', '', 'type="password" autocomplete="new-password" required', 'at least 8 characters') +
+      field('New password again', 'pwNew2', '', 'type="password" autocomplete="new-password" required'),
+      'Save password', async function () {
+        if (val('pwNew') !== val('pwNew2')) { throw new Error('The two new passwords are not the same.'); }
+        await api('POST', '/api/password', { current: val('pwCur'), 'new': val('pwNew') });
+        closeForm(); me.must_change = false;
+        if (forced) { await loadMeta(); render(); } else { openForm('Password changed', '<p>Your password is changed. Other phones or computers signed in to your account were signed out.</p>'); }
+      });
+    $('dCancel').hidden = !!forced;
+  }
+  $('dCancel').addEventListener('click', function () { $('dCancel').hidden = false; });
+  async function enter(r) {
+    role = r; $('login').hidden = true; $('shell').hidden = false;
+    try { me = await api('GET', '/api/me'); } catch (x) { me = { name: r }; }
+    $('who').textContent = (me.name || '') + ' · ' + (role === 'admin' ? 'Admin' : 'Teacher');
+    $('pwBtn').hidden = !me.account;
+    $('school').textContent = (status.school || '') + (me.account ? ' · ' + me.name : '');
+    if (me.must_change) { $('nav').innerHTML = ''; $('view').innerHTML = ''; passwordForm(true); return; }
+    try { var saved = sessionStorage.getItem('bt_tab'); if (saved && VIEWS[saved]) { tab = saved; } } catch (x) {}
+    if (role !== 'admin' && ['today', 'alerts', 'warning', 'reports', 'notify'].indexOf(tab) < 0) { tab = 'today'; }
+    setBell();
+    if (me.unread) { toast('You have ' + me.unread + ' new notification' + (me.unread === 1 ? '' : 's') + '.', 'alerts'); }
+    clearInterval(enter._t);
+    enter._t = setInterval(refreshMe, 60000);
+    await loadMeta(); render();
+  }
+  $('loginForm').addEventListener('submit', async function (e) {
+    e.preventDefault(); $('loginErr').textContent = '';
+    try {
+      var r = await api('POST', '/api/login', { username: $('loginUser').value.trim(), password: $('loginPass').value });
+      enter(r.role);
+    }
+    catch (err) { $('loginErr').textContent = err.message; }
+  });
+  $('logout').innerHTML = icon('logout') + 'Sign out';
+  $('toGate').innerHTML = icon('gate') + 'Gate screen';
+  $('logout').addEventListener('click', async function () { await api('POST', '/api/logout', {}); role = null; me = {}; showLogin(); });
+  $('pwBtn').addEventListener('click', function () { passwordForm(false); });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('/sw.js').catch(function () {});
+  }
+  function toGate() { location.href = '/gate'; }
+  $('toGate').addEventListener('click', toGate); $('loginGate').addEventListener('click', toGate);
+
+  (async function () {
+    try {
+      status = await api('GET', '/api/status');
+      if (!status.setup) { location.href = '/setup'; return; }
+      $('school').textContent = status.school; $('loginSchool').textContent = status.school || 'Bantay Tap';
+      $('version').textContent = 'Bantay Tap ' + status.version + ' · Kleis Technology';
+      $('toGate').hidden = !status.local; $('loginGate').hidden = !status.local;
+      if (status.role === 'admin' || status.role === 'teacher') { enter(status.role); } else { showLogin(); }
+    } catch (e) { $('login').hidden = false; $('loginErr').textContent = e.message; }
+  })();
+})();
+</script>
+</body>
+</html>
