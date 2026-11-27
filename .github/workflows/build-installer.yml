@@ -1,0 +1,34 @@
+# Builds BantayTap-Setup-<version>.exe on a Windows computer at GitHub, for free.
+# Upload this project to a GitHub repository, open the Actions tab, choose
+# "Build Windows installer" and click "Run workflow". The installer appears under Artifacts.
+name: Build Windows installer
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the tests
+        run: |
+          python -m pip install openpyxl segno
+          python -m unittest discover tests
+      - name: Build the program
+        shell: cmd
+        run: |
+          python -m pip install --upgrade pyinstaller pyserial segno
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name BantayTap --icon installer\bantaytap.ico --add-data "bantaytap\web;bantaytap\web" --add-data "bantaytap\templates;bantaytap\templates" --hidden-import serial --hidden-import serial.tools.list_ports --hidden-import segno run.py
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\BantayTap.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BantayTap-Setup
+          path: dist/BantayTap-Setup-*.exe
